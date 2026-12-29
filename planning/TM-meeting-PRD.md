@@ -1,31 +1,30 @@
-# Product Requirements Document: Toastmasters Meeting Companion
+# Product Requirements Document: Meeting Companion
 
 **Status:** MVP Draft  
-**Initial deployment:** Doral Toastmasters club  
-**Future direction:** Multi-club public release  
+**Initial deployment:** Doral Toastmasters (sample organization)
+**Future direction:** General-purpose meeting support for different organizations; additional capabilities remain exploratory
 **Platform:** Mobile-first web application  
 **Proposed frontend:** GitHub Pages  
 **Proposed backend:** Firebase  
-**Primary principle:** **Digitize the ballot, not the meeting.**
+**Primary principle:** **Support participation, don't replace the meeting.**
 
 ---
 
 ## 1. Product Overview
 
-The Toastmasters Meeting Companion is a lightweight web application designed to replace the paper **Ballots and Brief Evaluations** slip currently used during Toastmasters meetings.
+Meeting Companion is a lightweight meeting companion that helps organizations simplify participation and administration.
 
-The application will focus on two activities:
+The first MVP focuses on collecting participant feedback and conducting meeting votes. It also includes viewing voting results, managing meeting participants, and preparing consolidated feedback for delivery.
 
-1. **Providing useful written feedback** to selected meeting participants.
-2. **Voting** for Best Speaker, Best Evaluator, and Best Table Topics Speaker.
+The initial configuration retains the existing Doral Toastmasters meeting workflows and award categories. Organization names and meeting roles are configuration data, not the product identity.
 
-The application should reduce paperwork without changing how the Toastmasters meeting itself operates.
+The product vision is broader than the initial MVP: it should be useful for different organizations and types of meetings without making one meeting format define the application.
 
-It is **not** intended to become an agenda system, timer, Pathways manager, attendance system, or full club-management platform.
+The product may eventually support attendance tracking, meeting agendas, meeting preparation, additional voting formats, and other lightweight participation and administration capabilities. These are strategic possibilities, not committed roadmap items or current implementation requirements.
 
 ### Product purpose
 
-> **Help people get better at public speaking while making them less concerned about the paperwork.**
+> **Help people participate in meetings and handle meeting administration with less friction.**
 
 The application should stay in the background of the meeting. It should be fast enough that a participant can scan the permanent QR code, provide feedback or vote, put the phone away, and return attention to the meeting.
 
@@ -65,11 +64,11 @@ If a feature isn't necessary for feedback, voting, results, member administratio
 
 ### 3.2 The meeting remains primary
 
-The application supports the Toastmasters meeting.
+The application supports the meeting.
 
 It does not control the meeting.
 
-For example, the existing Timer still manages the one-minute feedback period. The application does not need a feedback countdown.
+For example, existing meeting practices continue to manage timing. The application does not need a feedback countdown.
 
 ### 3.3 No unnecessary attendee friction
 
@@ -86,11 +85,11 @@ Attendees should not:
 
 Member email addresses must never be exposed to meeting attendees or delivered to the public client.
 
-### 3.5 Multi-club architecture, single-club MVP
+### 3.5 Organization-ready architecture, single-organization MVP
 
-The MVP only needs to operate Doral Toastmasters, but permanent data and security boundaries should be associated with a `clubId`.
+The MVP initially operates with Doral Toastmasters as its sample organization, but permanent data and security boundaries should be associated with the existing `clubId`.
 
-Multi-club administration itself is **not** an MVP requirement.
+Multi-organization administration itself is **not** an MVP requirement.
 
 ### 3.6 Low operating cost
 
@@ -405,7 +404,7 @@ Selecting a recipient opens the feedback form.
 
 ## 14. Feedback Form
 
-The form should encourage concise, useful Toastmasters feedback.
+The form should encourage concise, useful participant feedback.
 
 ### Recipient
 
@@ -460,7 +459,7 @@ Because attendees are not authenticated, the MVP should not imply that sender na
 
 The application imposes **no one-minute software timer**.
 
-The existing Toastmasters Timer continues to manage the meeting's one-minute feedback period.
+The existing meeting Timer continues to manage the one-minute feedback period.
 
 Feedback remains available throughout the active meeting.
 
@@ -623,7 +622,7 @@ A participant should receive **one email per meeting**, not one message per feed
 
 Example:
 
-### Your Toastmasters feedback
+### Your meeting feedback
 
 #### What worked well
 
@@ -890,7 +889,7 @@ From the beginning:
 - club approval
 - club discovery
 - invitations
-- Toastmasters club-number lookup
+- organization identifier lookup
 - cross-club member management
 - subscription/payment handling
 - multi-club analytics
@@ -920,9 +919,9 @@ The application must meet the following minimum standards before real member dat
 
 The application should be architected to operate a small club at essentially negligible recurring infrastructure cost.
 
-Because the future vision involves voluntary support similar to WealthMap, a key scalability criterion will be:
+Because the future vision involves voluntary support, a key scalability criterion will be:
 
-> **Adding another normally active Toastmasters club should create very little incremental infrastructure cost.**
+> **Adding another participating organization should create very little incremental infrastructure cost.**
 
 Cost monitoring should nevertheless be enabled before any open public release.
 
@@ -943,15 +942,10 @@ This list should be treated as a product boundary, not a future development back
 - speech timing
 - attendance
 
-### Toastmasters administration
+### Organization-specific administration
 
-- Pathways integration
-- speech-project tracking
-- Distinguished Club Program
-- member achievements
-- dues
-- club officer management
-- Toastmasters International integration
+- organization-specific learning or achievement integrations
+- organization membership administration
 
 ### Accounts
 
@@ -985,7 +979,7 @@ This list should be treated as a product boundary, not a future development back
 
 ## 35. MVP Success Criteria
 
-The first several real Doral Toastmasters meetings should answer one fundamental question:
+The first several meetings using the Doral Toastmasters sample organization should answer one fundamental question:
 
 > **Does this make feedback and voting easier without making phones more prominent in the meeting?**
 
@@ -1064,21 +1058,17 @@ If those 30 conditions work cleanly, **the product has a real MVP**.
 
 ---
 
-## 37. Product North Star
+## 37. Product Vision and North Star
 
-The original paper slip is a useful constraint for this product.
+Meeting Companion is a general-purpose meeting participation and administration tool. The current MVP remains focused on feedback and voting for the initial organization's configured meeting workflows.
 
-Every future feature should face this question:
+Future possibilities may include attendance tracking, meeting agendas, meeting preparation, additional voting formats, and other lightweight participation tools. These ideas are exploratory, not committed roadmap items, and are not requirements for this MVP.
 
-> **Does this help participants give useful feedback or complete voting with less distraction and administration?**
-
-If not, there should be a high bar for adding it.
-
-The long-term opportunity may eventually include multiple clubs, better feedback delivery, member history, Toastmasters integrations, or other capabilities. But the first product should remain intentionally narrow:
+Every current and future capability should preserve a lightweight experience that helps people participate without distracting from the meeting:
 
 ### **Listen -> Give feedback -> Vote -> Put the phone away.**
 
-That should be the experience protected as the app evolves.
+This describes the initial MVP experience; other meeting formats and capabilities may be considered later without changing the product's general identity.
 
 ---
 

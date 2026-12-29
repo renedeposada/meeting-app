@@ -1,5 +1,5 @@
 // Main App Controller
-class ToastmastersApp {
+class MeetingCompanionApp {
   constructor() {
     this.appElement = document.getElementById('app');
     this.registerRoutes();
@@ -70,6 +70,6 @@ class ToastmastersApp {
 
 // Initialize app when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
-  const app = new ToastmastersApp();
+  const app = new MeetingCompanionApp();
   app.start();
 });

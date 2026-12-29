@@ -36,6 +36,19 @@ test('participant screens remain public and link to the appropriate Admin entry 
   }
 });
 
+test('participant screens display the configured organization name', () => {
+  const app = appContext();
+  vm.runInContext("state.club.name = 'Community Center'", app);
+
+  for (const status of ['ready', 'active', 'finished']) {
+    vm.runInContext(`state.meeting.status = '${status}'`, app);
+    const page = app.renderAttendeePage();
+    assert.ok(page.includes('Community Center'));
+    assert.ok(page.includes('Meeting Companion'));
+    assert.ok(!page.includes('Doral Toastmasters'));
+  }
+});
+
 test('admin login and dashboard provide a participant link without replacing sign-out', () => {
   const app = appContext();
   assert.match(app.renderAdminLoginPage(), /href="#home"[^>]*>[^<]*participant view/i);

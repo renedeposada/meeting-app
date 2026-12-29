@@ -3,6 +3,7 @@ function renderAdminCheckingPage() {
   return `
     <div class="center-screen">
       <div class="card" style="max-width: 24rem;">
+        <p class="brand-eyebrow">Meeting Companion</p>
         <h1 class="mb-6">Club administration</h1>
         <p class="text-muted" role="status">Checking Admin access...</p>
       </div>
@@ -27,6 +28,7 @@ function renderAdminLoginPage() {
   return `
     <div class="center-screen">
       <div class="card" style="max-width: 24rem;">
+        <p class="brand-eyebrow">Meeting Companion</p>
         <h1 class="mb-6">Club administration</h1>
         <p class="text-muted mb-6">${message}</p>
         ${email}

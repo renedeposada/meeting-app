@@ -1,12 +1,22 @@
-# Toastmasters Meeting Companion
+# Meeting Companion
 
-A prototype for collecting meeting feedback and votes, built with plain HTML,
-CSS, and JavaScript. It uses sample data for Doral Toastmasters and has no
-framework, build step, or package dependencies. The Firebase JavaScript SDK is
-loaded from Google's CDN to initialize the development project's App, Auth, and
-Firestore services.
-Its maroon, blue, and yellow styling is inspired by the
-[Toastmasters International website](https://www.toastmasters.org/).
+A lightweight meeting companion that helps organizations simplify
+participation and administration. The current prototype focuses on collecting
+participant feedback, conducting votes, viewing results, managing meeting
+participants, and preparing consolidated feedback. It uses sample data for
+Doral Toastmasters as the initial organization configuration; the organization
+name is meeting data, not the product identity.
+
+The product vision is broader than this first MVP and may eventually include
+attendance, agendas, meeting preparation, additional voting formats, and other
+participation tools. These are exploratory possibilities, not commitments or
+features implemented by this prototype.
+
+The prototype is built with plain HTML, CSS, and JavaScript, with no framework,
+build step, or package dependencies. Its neutral colors and layouts are
+intended for use by different organizations. The Firebase JavaScript SDK is
+loaded from Google's CDN to initialize the development project's App, Auth,
+and Firestore services.
 
 ## Run locally
 

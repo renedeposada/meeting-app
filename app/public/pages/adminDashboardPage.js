@@ -12,6 +12,7 @@ function renderAdminDashboard() {
   return `
     <div class="min-h-screen bg-gray-50">
       <div class="admin-header">
+        <p class="brand-eyebrow">Meeting Companion</p>
         <div class="admin-header-title">
           <span>${escapeHtml(state.club.name)} - Admin</span>
           <div class="admin-actions">

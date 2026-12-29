@@ -1,6 +1,6 @@
-# Toastmasters Meeting Companion: MVP wireframes
+# Meeting Companion: MVP wireframes
 
-Low-fidelity layouts based on [the MVP PRD](./TM-meeting-PRD.md). These describe content and navigation, not visual styling or an implementation. Names and counts are examples.
+Low-fidelity layouts based on [the MVP PRD](./TM-meeting-PRD.md). These describe content and navigation, not visual styling or an implementation. Names and counts are examples. Doral Toastmasters is the sample organization; its name is configurable meeting data, not product branding. Meeting Companion is intended for different organizations and meeting types.
 
 The attendee layouts are mobile-first; admin layouts may expand for desktop. Controls shown in brackets are tappable unless marked otherwise.
 

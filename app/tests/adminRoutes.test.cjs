@@ -38,7 +38,7 @@ function createApp(status, currentPage) {
     attachAdminEventListeners() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8'), context);
-  const app = new (vm.runInContext('ToastmastersApp', context))();
+  const app = new (vm.runInContext('MeetingCompanionApp', context))();
 
   return { adminAuth, app, appElement, calls, router, window };
 }
