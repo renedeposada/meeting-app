@@ -330,7 +330,7 @@ Enter a display name.
 
 Example:
 
-`Michael Smith`
+`Sample Evaluator Two`
 
 A guest does not automatically become a permanent club member.
 
@@ -378,24 +378,24 @@ Example:
 
 ### Give Feedback
 
-**Maria Smith**  
-Prepared Speaker  
+**Sample Speaker One**<br>
+Prepared Speaker<br>
 `Give Feedback`
 
-**John Smith**  
-Prepared Speaker  
+**Sample Speaker Two**<br>
+Prepared Speaker<br>
 `Give Feedback`
 
-**Rene De Posada**  
-Toastmaster  
+**Sample Toastmaster**<br>
+Toastmaster<br>
 `Give Feedback`
 
-**Sarah Smith**  
-Topicsmaster  
+**Sample Topicsmaster**<br>
+Topicsmaster<br>
 `Give Feedback`
 
-**Alex Smith**  
-General Evaluator  
+**Sample General Evaluator**<br>
+General Evaluator<br>
 `Give Feedback`
 
 Selecting a recipient opens the feedback form.
@@ -408,7 +408,7 @@ The form should encourage concise, useful participant feedback.
 
 ### Recipient
 
-**Maria Smith**  
+**Sample Speaker One**<br>
 Prepared Speaker
 
 ### Field 1
@@ -521,8 +521,8 @@ Example:
 
 ### Best Speaker
 
-- ( ) Maria Smith
-- ( ) John Smith
+- ( ) Sample Speaker One
+- ( ) Sample Speaker Two
 
 **Submit Vote**
 
@@ -538,7 +538,7 @@ Votes are anonymous.
 
 The system should not intentionally maintain a relationship such as:
 
-> Rene voted for Maria.
+> Sample Participant voted for Sample Speaker One.
 
 Vote data should concern the candidate/category rather than building attendee voting profiles.
 
@@ -562,21 +562,21 @@ Example:
 
 ### Best Speaker
 
-Maria Smith - 9  
-John Smith - 5
+Sample Speaker One - 9<br>
+Sample Speaker Two - 5
 
-**Winner: Maria Smith**
+**Winner: Sample Speaker One**
 
 ### Best Evaluator
 
-Jennifer Smith - 8  
-Michael Smith - 6
+Sample Evaluator One - 8<br>
+Sample Evaluator Two - 6
 
 ### Best Table Topics
 
-Sarah Smith - 7  
-Michael - 4  
-Rene - 3
+Sample Guest - 7<br>
+Sample Speaker One - 4<br>
+Sample Topicsmaster - 3
 
 Ties must be represented accurately.
 
@@ -629,7 +629,7 @@ Example:
 > The opening got my attention immediately.
 
 > Great eye contact throughout the speech.  
-> **Rene**
+> **Sample Participant**
 
 > The story made your main point very easy to understand.
 

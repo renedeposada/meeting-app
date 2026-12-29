@@ -37,19 +37,19 @@ Admin access is authenticated and authorized for the club. The permanent attende
 |                                  |
 | Give Feedback                    |
 |                                  |
-| Maria Smith                      |
+| Sample Speaker One                      |
 | Prepared Speaker  [Give Feedback] |
 |                                  |
-| John Smith                       |
+| Sample Speaker Two                       |
 | Prepared Speaker  [Give Feedback] |
 |                                  |
-| Rene De Posada                   |
+| Sample Toastmaster                   |
 | Toastmaster       [Give Feedback] |
 |                                  |
-| Sarah Smith                      |
+| Sample Topicsmaster                      |
 | Topicsmaster      [Give Feedback] |
 |                                  |
-| Alex Smith                       |
+| Sample General Evaluator                       |
 | General Evaluator [Give Feedback] |
 |                                  |
 | Vote                             |
@@ -67,7 +67,7 @@ Only configured, feedback-eligible recipients appear. The list can scroll vertic
 +----------------------------------+
 | [< Home]         Give Feedback   |
 |                                  |
-| Maria Smith                      |
+| Sample Speaker One                      |
 | Prepared Speaker                 |
 |                                  |
 | What worked well?                |
@@ -107,8 +107,8 @@ When the checkbox is selected, reveal a name entry or selection control. It appl
 | [< Home]       Best Speaker      |
 |                                  |
 | Choose one:                      |
-| ( ) Maria Smith                  |
-| ( ) John Smith                   |
+| ( ) Sample Speaker One                  |
+| ( ) Sample Speaker Two                   |
 |                                  |
 | [         Submit Vote          ] |
 +----------------------------------+
@@ -175,9 +175,9 @@ Show authentication or club-authorization errors clearly. Sign-in is for adminis
 +----------------------------------------------------+
 | Members                              [Add member]  |
 |                                                    |
-| Maria Smith    maria@example.com    Active  [Edit] |
-| John Smith     john@example.com     Active  [Edit] |
-| Alex Smith     alex@example.com   Inactive  [Edit] |
+| Sample Speaker One    speaker.one@example.invalid    Active  [Edit] |
+| Sample Speaker Two     speaker.two@example.invalid     Active  [Edit] |
+| Sample General Evaluator     general.evaluator@example.invalid   Inactive  [Edit] |
 +----------------------------------------------------+
 
 Add / edit member
@@ -193,6 +193,7 @@ Add / edit member
 ```
 
 Adding a member uses the same fields. Deactivation retains the directory record; it is not a delete action.
+The directory loads from Firestore only in the authenticated Admin interface. Show loading, empty, validation, and save-error states clearly; preserve form entries on failure. Member email addresses are never part of attendee data or meeting state. The member collection is club-scoped, and the Admin interface does not offer deletion.
 
 ### 7. Meeting Setup
 
@@ -213,8 +214,8 @@ Adding a member uses the same fields. Deactivation retains the directory record;
 | General Evaluator  [Select member              v]  |
 |                                                    |
 | Evaluators                                         |
-| Jennifer Smith                            [Remove] |
-| Michael Smith                             [Remove] |
+| Sample Evaluator One                            [Remove] |
+| Sample Evaluator Two                             [Remove] |
 | [Add evaluator]                                    |
 |                                                    |
 | Table Topics participants                          |
@@ -255,14 +256,14 @@ A guest is a meeting participant, not a permanent member, and needs no email. Th
 | Results                                            |
 |                                                    |
 | Best Speaker                                       |
-| Maria Smith       9                                |
-| John Smith        5                                |
-| Winner: Maria Smith                                |
+| Sample Speaker One       9                                |
+| Sample Speaker Two        5                                |
+| Winner: Sample Speaker One                                |
 |                                                    |
 | Best Evaluator                                     |
-| Jennifer Smith    8                                |
-| Michael Smith     8                                |
-| Tie: Jennifer Smith, Michael Smith                 |
+| Sample Evaluator One    8                                |
+| Sample Evaluator Two     8                                |
+| Tie: Sample Evaluator One, Sample Evaluator Two                 |
 |                                                    |
 | Best Table Topics Speaker                          |
 | No votes yet.                                      |
@@ -315,9 +316,9 @@ Results are admin-only. During an active meeting they may change; after finishin
 | Feedback and voting are closed.                    |
 |                                                    |
 | Feedback delivery                                  |
-| Maria Smith        Sent                            |
-| John Smith         Pending                         |
-| Rene De Posada     Failed                 [Retry]  |
+| Sample Speaker One        Sent                            |
+| Sample Speaker Two         Pending                         |
+| Sample Toastmaster     Failed                 [Retry]  |
 |                                                    |
 | [Reset for New Meeting]                            |
 +----------------------------------------------------+

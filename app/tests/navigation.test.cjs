@@ -7,8 +7,8 @@ const vm = require('node:vm');
 function appContext(authStatus = 'signed-out') {
   const context = vm.createContext({
     structuredClone,
-    router: { currentPage: 'admin-dashboard', pageParams: {} },
-    adminAuth: { status: authStatus, signOutError: '', user: null },
+    router: { currentPage: 'admin-dashboard', pageParams: {}, subscribe() {} },
+    adminAuth: { status: authStatus, signOutError: '', user: null, subscribe() {} },
   });
   for (const file of [
     'data.js', 'state.js', 'pages/attendeePage.js', 'pages/feedbackPage.js',
@@ -27,7 +27,7 @@ test('participant screens remain public and link to the appropriate Admin entry 
       vm.runInContext(`state.meeting.status = '${status}'`, app);
       assert.ok(app.renderAttendeePage().includes(`href="${destination}"`));
     }
-    vm.runInContext("state.meeting.status = 'active'; router.pageParams = { recipientId: 'member-1' }", app);
+    vm.runInContext("state.meeting.status = 'active'; router.pageParams = { recipientId: 'demo-speaker-1' }", app);
     assert.ok(app.renderFeedbackPage().includes(`href="${destination}"`));
     vm.runInContext("router.pageParams = { categoryId: 'best-speaker' }", app);
     assert.ok(app.renderVotingPage().includes(`href="${destination}"`));

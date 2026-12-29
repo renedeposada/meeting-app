@@ -6,10 +6,46 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isClubAdmin(clubId) {
+      let adminPath = /databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid);
+      return isSignedIn()
+        && exists(adminPath)
+        && get(adminPath).data.active == true
+        && get(adminPath).data.role == "admin";
+    }
+
+    function hasValidMemberFields(data) {
+      return data.keys().hasAll(["name", "email", "active", "createdAt", "updatedAt"])
+        && data.keys().hasOnly(["name", "email", "active", "createdAt", "updatedAt"])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.name.matches("^\\S(?:.*\\S)?$")
+        && data.email is string
+        && data.email.size() <= 254
+        && data.email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
     match /clubs/{clubId}/admins/{uid} {
       allow get: if isSignedIn() && request.auth.uid == uid;
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    match /clubs/{clubId}/members/{memberId} {
+      allow get, list: if isClubAdmin(clubId);
+      allow create: if isClubAdmin(clubId)
+        && hasValidMemberFields(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isClubAdmin(clubId)
+        && hasValidMemberFields(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
     }
 
     match /{document=**} {

@@ -1,4 +1,34 @@
 // Admin Dashboard Page
+let memberDirectory = {
+  status: 'idle',
+  members: [],
+  message: '',
+  messageIsError: false,
+  saving: false,
+};
+let memberDirectoryRequestId = 0;
+
+function clearMemberDirectory() {
+  memberDirectoryRequestId += 1;
+  memberDirectory = {
+    status: 'idle',
+    members: [],
+    message: '',
+    messageIsError: false,
+    saving: false,
+  };
+}
+
+adminAuth.subscribe(() => {
+  if (adminAuth.status !== 'authorized') clearMemberDirectory();
+});
+
+router.subscribe(() => {
+  if (!['admin-members', 'admin-meeting-setup'].includes(router.currentPage)) {
+    clearMemberDirectory();
+  }
+});
+
 function renderAdminDashboard() {
   const section = router.currentPage.slice('admin-'.length);
   const sections = {
@@ -50,8 +80,8 @@ function renderMeetingControlSection() {
 }
 
 function renderMembersSection(editId = null, adding = false) {
-  const editing = state.club.members.find((member) => member.id === editId);
-  const form = adding || editing ? `
+  const editing = memberDirectory.members.find((member) => member.id === editId);
+  const form = (adding || editing) && memberDirectory.status === 'loaded' ? `
     <form id="memberForm" class="card space-y-3" data-id="${editing ? escapeHtml(editing.id) : ''}">
       <h3>${editing ? 'Edit member' : 'Add member'}</h3>
       <div class="form-group">
@@ -65,43 +95,66 @@ function renderMembersSection(editId = null, adding = false) {
       <label class="checkbox-label">
         <input type="checkbox" name="active" ${!editing || editing.active ? 'checked' : ''}> Active
       </label>
-      <button type="submit" class="btn btn-primary">Save member</button>
-      <button type="button" class="btn btn-link" data-action="cancel-member">Cancel</button>
+      <button type="submit" class="btn btn-primary" ${memberDirectory.saving ? 'disabled' : ''}>Save member</button>
+      <button type="button" class="btn btn-link" data-action="cancel-member" ${memberDirectory.saving ? 'disabled' : ''}>Cancel</button>
     </form>
   ` : '';
+
+  let list = '';
+  if (memberDirectory.status === 'idle' || memberDirectory.status === 'loading') {
+    list = '<p class="text-muted" role="status">Loading members...</p>';
+  } else if (memberDirectory.status === 'error') {
+    list = `<p class="text-error" role="alert">${escapeHtml(memberDirectory.message)}</p>
+      <button type="button" data-action="retry-members" class="btn btn-secondary">Retry</button>`;
+  } else if (memberDirectory.members.length === 0) {
+    list = '<p class="text-muted">No members have been added yet.</p>';
+  } else {
+    list = `<div class="space-y-3">
+      ${memberDirectory.members.map((member) => `
+        <div class="list-item">
+          <div>
+            <div class="font-semibold">${escapeHtml(member.name)}</div>
+            <div class="text-sm">${escapeHtml(member.email)}</div>
+          </div>
+          <div class="flex gap-2">
+            <span class="status ${member.active ? 'status-active' : 'status-inactive'}">${member.active ? 'Active' : 'Inactive'}</span>
+            <button type="button" data-action="edit-member" data-id="${escapeHtml(member.id)}" class="btn btn-link">Edit</button>
+          </div>
+        </div>
+      `).join('')}
+    </div>`;
+  }
 
   return `
     <div class="card">
       <div class="flex-between mb-6">
         <h2>Members</h2>
-        <button type="button" data-action="add-member" class="btn btn-primary">Add member</button>
+        <button type="button" data-action="add-member" class="btn btn-primary" ${memberDirectory.status !== 'loaded' || memberDirectory.saving ? 'disabled' : ''}>Add member</button>
       </div>
+      <p id="memberMessage" class="${memberDirectory.messageIsError ? 'text-error' : 'text-success'}" role="${memberDirectory.messageIsError ? 'alert' : 'status'}">${escapeHtml(memberDirectory.message)}</p>
       ${form}
-      <div class="space-y-3">
-        ${state.club.members.map((member) => `
-          <div class="list-item">
-            <div>
-              <div class="font-semibold">${escapeHtml(member.name)}</div>
-              <div class="text-sm">${escapeHtml(member.email)}</div>
-            </div>
-            <div class="flex gap-2">
-              <span class="status ${member.active ? 'status-active' : 'status-inactive'}">${member.active ? 'Active' : 'Inactive'}</span>
-              <button type="button" data-action="edit-member" data-id="${escapeHtml(member.id)}" class="btn btn-link">Edit</button>
-            </div>
-          </div>
-        `).join('')}
-      </div>
+      ${list}
     </div>
   `;
 }
 
 function memberOptions(selectedIds = []) {
-  return state.club.members.filter((member) => member.active || selectedIds.includes(member.id))
+  return memberDirectory.members.filter((member) => member.active || selectedIds.includes(member.id))
     .map((member) => `<option value="${escapeHtml(member.id)}" ${selectedIds.includes(member.id) ? 'selected' : ''}>${escapeHtml(member.name)}${member.active ? '' : ' (inactive)'}</option>`)
     .join('');
 }
 
 function renderMeetingSetupSection() {
+  if (memberDirectory.status !== 'loaded') {
+    const loading = memberDirectory.status === 'idle' || memberDirectory.status === 'loading';
+    const message = loading ? 'Loading members...' : memberDirectory.message;
+    return `<div class="card">
+      <h2>Meeting Setup</h2>
+      <p class="${loading ? 'text-muted' : 'text-error'}" role="${loading ? 'status' : 'alert'}">${escapeHtml(message)}</p>
+      ${loading ? '' : '<button type="button" data-action="retry-members" class="btn btn-secondary">Retry</button>'}
+    </div>`;
+  }
+
   const meeting = state.meeting;
   const select = (name, label, selected) => `
     <div class="form-group">
@@ -179,6 +232,47 @@ function renderResultsSection() {
   `;
 }
 
+function refreshCurrentAdminContent() {
+  const content = document.getElementById('adminContent');
+  if (!content) return;
+  if (router.currentPage === 'admin-members') {
+    content.innerHTML = renderMembersSection();
+  } else if (router.currentPage === 'admin-meeting-setup') {
+    content.innerHTML = renderMeetingSetupSection();
+  }
+}
+
+async function loadMemberDirectory() {
+  if (memberDirectory.status === 'loading' || memberDirectory.status === 'loaded') return;
+
+  const requestId = ++memberDirectoryRequestId;
+  memberDirectory.status = 'loading';
+  memberDirectory.message = '';
+  refreshCurrentAdminContent();
+
+  try {
+    const members = await memberService.listMembers();
+    if (requestId !== memberDirectoryRequestId) return;
+    memberDirectory = {
+      status: 'loaded',
+      members,
+      message: '',
+      messageIsError: false,
+      saving: false,
+    };
+  } catch (error) {
+    if (requestId !== memberDirectoryRequestId) return;
+    memberDirectory = {
+      status: 'error',
+      members: [],
+      message: error.message,
+      messageIsError: true,
+      saving: false,
+    };
+  }
+  refreshCurrentAdminContent();
+}
+
 function attachAdminEventListeners() {
   const content = document.getElementById('adminContent');
   if (!content) return;
@@ -204,40 +298,84 @@ function attachAdminEventListeners() {
     } else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, feedback, votes, and results will be cleared.')) {
       state.resetMeeting();
       router.navigateTo('admin/dashboard');
+    } else if (action === 'retry-members') {
+      loadMemberDirectory();
     } else if (action === 'add-member') {
+      memberDirectory.message = '';
       content.innerHTML = renderMembersSection(null, true);
     } else if (action === 'edit-member') {
+      memberDirectory.message = '';
       content.innerHTML = renderMembersSection(button.dataset.id);
     } else if (action === 'cancel-member') {
+      memberDirectory.message = '';
       content.innerHTML = renderMembersSection();
     }
   });
 
-  content.addEventListener('submit', (event) => {
+  content.addEventListener('submit', async (event) => {
     event.preventDefault();
     const form = event.target;
     const data = new FormData(form);
     if (form.id === 'memberForm') {
-      const name = data.get('name').trim();
-      const email = data.get('email').trim();
-      if (!name || !email) {
-        alert('Enter a name and email address.');
-        return;
+      if (memberDirectory.status !== 'loaded' || memberDirectory.saving) return;
+      const directoryForSave = memberDirectory;
+      const memberId = form.dataset.id;
+      const name = data.get('name');
+      const email = data.get('email');
+      const active = data.has('active');
+      const saveButton = form.querySelector('button[type="submit"]');
+      const message = document.getElementById('memberMessage');
+      directoryForSave.saving = true;
+      directoryForSave.message = '';
+      saveButton.disabled = true;
+      saveButton.textContent = 'Saving...';
+      if (message) {
+        message.textContent = 'Saving member...';
+        message.className = 'text-muted';
+        message.setAttribute('role', 'status');
       }
-      const member = state.club.members.find((item) => item.id === form.dataset.id);
-      if (member) {
-        Object.assign(member, { name, email, active: data.has('active') });
+
+      try {
+        const savedMember = memberId
+          ? await memberService.updateMember(memberId, { name, email, active })
+          : await memberService.addMember({ name, email, active });
+        if (directoryForSave !== memberDirectory) return;
+
+        const existingIndex = memberDirectory.members.findIndex((member) => member.id === savedMember.id);
+        if (existingIndex === -1) {
+          memberDirectory.members.push(savedMember);
+        } else {
+          memberDirectory.members[existingIndex] = savedMember;
+        }
+
         const meetingMembers = [
           ...state.meeting.preparedSpeakers, state.meeting.toastmaster, state.meeting.topicsmaster,
           state.meeting.generalEvaluator, ...state.meeting.evaluators, ...state.meeting.tableTopicsParticipants,
         ];
-        meetingMembers.filter((item) => item && item.id === member.id).forEach((item) => { item.name = name; });
-      } else {
-        state.club.members.push({ id: state.createId(), name, email, active: data.has('active') });
+        meetingMembers.filter((item) => item && item.id === savedMember.id)
+          .forEach((item) => { item.name = savedMember.name; });
+        memberDirectory.saving = false;
+        memberDirectory.message = 'Member saved.';
+        memberDirectory.messageIsError = false;
+        content.innerHTML = renderMembersSection();
+      } catch (error) {
+        if (directoryForSave !== memberDirectory) return;
+        memberDirectory.saving = false;
+        memberDirectory.message = error.message;
+        memberDirectory.messageIsError = true;
+        if (message) {
+          message.textContent = error.message;
+          message.className = 'text-error';
+          message.setAttribute('role', 'alert');
+        }
+        saveButton.disabled = false;
+        saveButton.textContent = 'Save member';
       }
-      content.innerHTML = renderMembersSection();
-    } else if (form.id === 'setupForm') {
-      const member = (id) => state.club.members.find((item) => item.id === id);
+      return;
+    }
+
+    if (form.id === 'setupForm') {
+      const member = (id) => memberDirectory.members.find((item) => item.id === id);
       const selected = (name) => data.getAll(name).map(member).filter(Boolean).map(({ id, name }) => ({ id, name }));
       const speakerIds = [data.get('speaker0'), data.get('speaker1'), data.get('speaker2')].filter(Boolean);
       if (new Set(speakerIds).size !== speakerIds.length) {
@@ -267,4 +405,8 @@ function attachAdminEventListeners() {
       document.getElementById('setupMessage').textContent = 'Meeting setup saved.';
     }
   });
+
+  if (router.currentPage === 'admin-members' || router.currentPage === 'admin-meeting-setup') {
+    loadMemberDirectory();
+  }
 }
