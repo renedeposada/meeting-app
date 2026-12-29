@@ -76,7 +76,10 @@ class AdminAuthService {
         : 'unauthorized';
     } catch (error) {
       if (checkId !== this.checkId || this.user?.uid !== user.uid) return;
-      this.status = 'authorization-error';
+      this.status = error?.code === 'permission-denied'
+        || error?.code === 'firestore/permission-denied'
+        ? 'unauthorized'
+        : 'authorization-error';
       console.error('[Admin auth] Could not verify club Admin access.', error);
     }
 

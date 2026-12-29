@@ -114,7 +114,8 @@ To authorize another Admin, repeat the process for that user's UID. The client
 does not provide self-service enrollment.
 
 The repository's [firestore.rules](firestore.rules) allows an authenticated
-user to get only their own Admin document. It denies listing Admins and all
+user to get only their own Admin document when it contains Boolean
+`active: true` and String `role: "admin"`. It denies listing Admins and all
 client-side creation, update, and deletion. Member documents are readable,
 creatable, and updatable only by an Admin whose active Admin document belongs
 to that same club; member deletion and every other Firestore path remain

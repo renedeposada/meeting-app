@@ -30,7 +30,10 @@ service cloud.firestore {
     }
 
     match /clubs/{clubId}/admins/{uid} {
-      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow get: if isSignedIn()
+        && request.auth.uid == uid
+        && resource.data.active == true
+        && resource.data.role == "admin";
       allow list: if false;
       allow create, update, delete: if false;
     }
