@@ -40,8 +40,12 @@ test('feedback form attaches handlers, records named feedback, and navigates', (
   };
   let submitted;
   const context = loadPage('feedbackPage.js', elements, {
-    state: { meeting: { status: 'active' }, submitFeedback: (...args) => { submitted = args; } },
     router: { pageParams: { recipientId: 'member-1' } },
+    state: {
+      meeting: { status: 'active' },
+      meetingSyncStatus: 'loaded',
+      submitFeedback: (...args) => { submitted = args; },
+    },
   });
   context.attachFeedbackEvents();
   elements.includeName.dispatch('change');
@@ -60,7 +64,11 @@ test('voting form enables submission and records the selected candidate', () => 
   };
   let submitted;
   const context = loadPage('votingPage.js', elements, {
-    state: { meeting: { status: 'active' }, submitVote: (...args) => { submitted = args; } },
+    state: {
+      meeting: { status: 'active' },
+      meetingSyncStatus: 'loaded',
+      submitVote: (...args) => { submitted = args; },
+    },
     router: { pageParams: { categoryId: 'best-speaker' } },
   });
   context.attachVotingEvents();

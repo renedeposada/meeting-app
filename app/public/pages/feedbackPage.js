@@ -1,7 +1,9 @@
 // Feedback Form Page
 function renderFeedbackPage() {
   const { recipientId } = router.pageParams;
-  if (state.meeting.status !== 'active') return renderAttendeePage();
+  if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
+    return renderAttendeePage();
+  }
   const recipient = state.getFeedbackRecipients().find((r) => r.id === recipientId);
 
   if (!recipient) {
@@ -74,7 +76,7 @@ function attachFeedbackEvents() {
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (state.meeting.status !== 'active') {
+    if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
       router.navigateTo('home');
       return;
     }

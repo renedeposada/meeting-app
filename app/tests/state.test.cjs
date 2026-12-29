@@ -22,22 +22,33 @@ test('meeting setup determines feedback recipients and voting candidates', () =>
   assert.equal(state.getVotingCategories()[0].candidates[0].id, 'member-3');
   assert.equal(state.getVotingCategories()[1].candidates.length, 0);
   assert.equal(state.getVotingCategories()[2].candidates[0].id, 'guest-1');
-  assert.equal(sample.meeting.preparedSpeakers[0].id, 'member-1');
+  assert.equal(sample.meeting.preparedSpeakers[0].id, 'demo-speaker-1');
+});
+
+test('public demo data is synthetic meeting configuration, not a member directory', () => {
+  const { state, sample } = createState();
+
+  assert.deepEqual(Object.keys(state.club), ['id', 'name']);
+  assert.equal(Object.hasOwn(sample.club, 'members'), false);
+  assert.doesNotMatch(
+    fs.readFileSync(path.join(__dirname, '../public/data.js'), 'utf8'),
+    /email|@example\.(com|org)/
+  );
 });
 
 test('votes and feedback are counted and cleared on reset', () => {
   const { state } = createState();
-  state.submitVote('best-speaker', 'member-1');
-  state.submitVote('best-speaker', 'member-2');
-  state.submitFeedback('member-1', 'Clear', 'Slower', 'Guest');
+  state.submitVote('best-speaker', 'demo-speaker-1');
+  state.submitVote('best-speaker', 'demo-speaker-2');
+  state.submitFeedback('demo-speaker-1', 'Clear', 'Slower', 'Guest');
   const votes = state.getVoteResults()['best-speaker'].votes;
-  assert.equal(votes['member-1'].count, 1);
-  assert.equal(votes['member-2'].count, 1);
-  assert.equal(state.getFeedbackByRecipient()['member-1'][0].senderName, 'Guest');
+  assert.equal(votes['demo-speaker-1'].count, 1);
+  assert.equal(votes['demo-speaker-2'].count, 1);
+  assert.equal(state.getFeedbackByRecipient()['demo-speaker-1'][0].senderName, 'Guest');
   state.meeting.preparedSpeakers = [];
-  assert.equal(state.getVoteResults()['best-speaker'].votes['member-1'].candidate.name, 'Maria Smith');
-  assert.equal(state.getVoteResults()['best-speaker'].votes['member-1'].count, 1);
-  assert.equal(state.feedback[0].recipientName, 'Maria Smith');
+  assert.equal(state.getVoteResults()['best-speaker'].votes['demo-speaker-1'].candidate.name, 'Sample Speaker One');
+  assert.equal(state.getVoteResults()['best-speaker'].votes['demo-speaker-1'].count, 1);
+  assert.equal(state.feedback[0].recipientName, 'Sample Speaker One');
 
   state.finishMeeting();
   state.resetMeeting();

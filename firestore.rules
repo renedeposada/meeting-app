@@ -6,10 +6,290 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isClubAdmin(clubId) {
+      let adminPath = /databases/$(database)/documents/clubs/$(clubId)/admins/$(request.auth.uid);
+      return isSignedIn()
+        && exists(adminPath)
+        && get(adminPath).data.active == true
+        && get(adminPath).data.role == "admin";
+    }
+
+    function hasValidMemberFields(data) {
+      return data.keys().hasAll(["name", "email", "active", "createdAt", "updatedAt"])
+        && data.keys().hasOnly(["name", "email", "active", "createdAt", "updatedAt"])
+        && data.name is string
+        && data.name.size() > 0
+        && data.name.size() <= 120
+        && data.name.matches("^\\S(?:.*\\S)?$")
+        && data.email is string
+        && data.email.size() <= 254
+        && data.email.matches("^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$")
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function hasValidParticipantRef(referenceId) {
+      return referenceId is string
+        && referenceId.matches("^participant_[A-Za-z0-9_-]{1,180}$");
+    }
+
+    function hasValidParticipantRefAt(references, index) {
+      return references.size() <= index
+        || hasValidParticipantRef(references[index]);
+    }
+
+    function hasValidParticipantRefs(references, maximum) {
+      return references is list
+        && references.size() <= maximum
+        && hasValidParticipantRefAt(references, 0)
+        && hasValidParticipantRefAt(references, 1)
+        && hasValidParticipantRefAt(references, 2)
+        && hasValidParticipantRefAt(references, 3)
+        && hasValidParticipantRefAt(references, 4)
+        && hasValidParticipantRefAt(references, 5)
+        && hasValidParticipantRefAt(references, 6)
+        && hasValidParticipantRefAt(references, 7)
+        && hasValidParticipantRefAt(references, 8)
+        && hasValidParticipantRefAt(references, 9);
+    }
+
+    function hasMatchingParticipantRole(data, participantDocumentId) {
+      return (
+          data.meetingRole == "Prepared Speaker"
+          && !data.isGuest
+          && participantDocumentId.matches("^participant_prepared_speaker_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_prepared_speaker_member_", "")
+            == data.participantId.replace("^member:", "")
+        )
+        || (
+          data.meetingRole == "Toastmaster"
+          && !data.isGuest
+          && participantDocumentId.matches("^participant_toastmaster_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_toastmaster_member_", "")
+            == data.participantId.replace("^member:", "")
+        )
+        || (
+          data.meetingRole == "Topicsmaster"
+          && !data.isGuest
+          && participantDocumentId.matches("^participant_topicsmaster_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_topicsmaster_member_", "")
+            == data.participantId.replace("^member:", "")
+        )
+        || (
+          data.meetingRole == "General Evaluator"
+          && !data.isGuest
+          && participantDocumentId.matches("^participant_general_evaluator_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_general_evaluator_member_", "")
+            == data.participantId.replace("^member:", "")
+        )
+        || (
+          data.meetingRole == "Evaluator"
+          && !data.isGuest
+          && participantDocumentId.matches("^participant_evaluator_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_evaluator_member_", "")
+            == data.participantId.replace("^member:", "")
+        )
+        || (
+          data.meetingRole == "Table Topics Speaker"
+          && (
+            (!data.isGuest
+              && participantDocumentId.matches("^participant_table_topics_speaker_member_[A-Za-z0-9_-]{1,128}$")
+              && participantDocumentId.replace("^participant_table_topics_speaker_member_", "")
+                == data.participantId.replace("^member:", ""))
+            || (data.isGuest
+              && participantDocumentId.matches("^participant_table_topics_speaker_guest_[A-Za-z0-9_-]{1,128}$")
+              && participantDocumentId.replace("^participant_table_topics_speaker_guest_", "")
+                == data.participantId.replace("^guest:", ""))
+          )
+        );
+    }
+
+    function hasValidPublicParticipant(data, participantDocumentId) {
+      return data is map
+        && data.keys().hasOnly([
+          "participantId", "displayName", "meetingRole", "isGuest", "meetingRevision"
+        ])
+        && data.keys().size() == 5
+        && hasValidParticipantRef(participantDocumentId)
+        && data.participantId is string
+        && data.displayName is string
+        && data.displayName.size() > 0
+        && data.displayName.size() <= 120
+        && !data.displayName.matches(".*@.*")
+        && data.displayName.matches("^\\S(?:.*\\S)?$")
+        && data.meetingRole in [
+          "Prepared Speaker", "Toastmaster", "Topicsmaster",
+          "General Evaluator", "Evaluator", "Table Topics Speaker"
+        ]
+        && data.isGuest is bool
+        && hasMatchingParticipantRole(data, participantDocumentId)
+        && (
+          (data.isGuest == false
+            && data.participantId.matches("^member:[A-Za-z0-9_-]{1,128}$"))
+          || (data.meetingRole == "Table Topics Speaker"
+            && data.isGuest == true
+            && data.participantId.matches("^guest:[A-Za-z0-9_-]{1,128}$"))
+        )
+        && data.meetingRevision is int
+        && data.meetingRevision > 0;
+    }
+
+    function hasValidMeetingFields(data) {
+      return data.keys().hasOnly([
+          "status", "preparedSpeakers", "toastmaster", "topicsmaster",
+          "generalEvaluator", "evaluators", "tableTopicsParticipants",
+          "revision", "updatedAt"
+        ])
+        && data.keys().size() == 9
+        && data.status in ["ready", "active", "finished"]
+        && hasValidParticipantRefs(data.preparedSpeakers, 3)
+        && (data.toastmaster == null || hasValidParticipantRef(data.toastmaster))
+        && (data.topicsmaster == null || hasValidParticipantRef(data.topicsmaster))
+        && (data.generalEvaluator == null || hasValidParticipantRef(data.generalEvaluator))
+        && hasValidParticipantRefs(data.evaluators, 10)
+        && hasValidParticipantRefs(data.tableTopicsParticipants, 10)
+        && data.revision is int
+        && data.revision > 0
+        && data.updatedAt is timestamp;
+    }
+
+    function currentMeetingPath(clubId) {
+      return /databases/$(database)/documents/clubs/$(clubId)/publicMeeting/current;
+    }
+
+    function hasValidMeetingRevision(data) {
+      return data is map
+        && data.revision is int
+        && data.revision > 0;
+    }
+
+    function meetingReferencesParticipant(data, participantDocumentId) {
+      return data.preparedSpeakers.hasAny([participantDocumentId])
+        || data.toastmaster == participantDocumentId
+        || data.topicsmaster == participantDocumentId
+        || data.generalEvaluator == participantDocumentId
+        || data.evaluators.hasAny([participantDocumentId])
+        || data.tableTopicsParticipants.hasAny([participantDocumentId]);
+    }
+
+    function meetingReferencesParticipantInRole(data, participantDocumentId) {
+      return (
+          participantDocumentId.matches("^participant_prepared_speaker_.*$")
+          && data.preparedSpeakers.hasAny([participantDocumentId])
+        )
+        || (
+          participantDocumentId.matches("^participant_toastmaster_.*$")
+          && data.toastmaster == participantDocumentId
+        )
+        || (
+          participantDocumentId.matches("^participant_topicsmaster_.*$")
+          && data.topicsmaster == participantDocumentId
+        )
+        || (
+          participantDocumentId.matches("^participant_general_evaluator_.*$")
+          && data.generalEvaluator == participantDocumentId
+        )
+        || (
+          participantDocumentId.matches("^participant_evaluator_.*$")
+          && data.evaluators.hasAny([participantDocumentId])
+        )
+        || (
+          participantDocumentId.matches("^participant_table_topics_speaker_.*$")
+          && data.tableTopicsParticipants.hasAny([participantDocumentId])
+        );
+    }
+
+    function meetingAdvancedForParticipantWrite(clubId, meetingId) {
+      let meetingPath = currentMeetingPath(clubId);
+      return meetingId == "current"
+        && existsAfter(meetingPath)
+        && hasValidMeetingRevision(getAfter(meetingPath).data)
+        && (
+          (!exists(meetingPath) && getAfter(meetingPath).data.revision == 1)
+          || (exists(meetingPath)
+            && getAfter(meetingPath).data.revision == get(meetingPath).data.revision + 1)
+        );
+    }
+
+    function meetingReferencesParticipantAfter(clubId, meetingId, participantDocumentId) {
+      let meetingPath = currentMeetingPath(clubId);
+      return meetingAdvancedForParticipantWrite(clubId, meetingId)
+        && meetingReferencesParticipantInRole(
+          getAfter(meetingPath).data,
+          participantDocumentId
+        );
+    }
+
     match /clubs/{clubId}/admins/{uid} {
-      allow get: if isSignedIn() && request.auth.uid == uid;
+      allow get: if isSignedIn()
+        && request.auth.uid == uid
+        && resource.data.active == true
+        && resource.data.role == "admin";
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    match /clubs/{clubId}/members/{memberId} {
+      allow get, list: if isClubAdmin(clubId);
+      allow create: if isClubAdmin(clubId)
+        && hasValidMemberFields(request.resource.data)
+        && request.resource.data.createdAt == request.time
+        && request.resource.data.updatedAt == request.time;
+      allow update: if isClubAdmin(clubId)
+        && hasValidMemberFields(request.resource.data)
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /clubs/{clubId}/publicMeeting/{meetingId} {
+      allow get: if meetingId == "current"
+        && (!exists(currentMeetingPath(clubId))
+          || hasValidMeetingFields(get(currentMeetingPath(clubId)).data));
+      allow list: if false;
+      allow create: if meetingId == "current"
+        && isClubAdmin(clubId)
+        && hasValidMeetingFields(request.resource.data)
+        && request.resource.data.revision == 1
+        && request.resource.data.updatedAt == request.time;
+      allow update: if meetingId == "current"
+        && isClubAdmin(clubId)
+        && hasValidMeetingFields(request.resource.data)
+        && request.resource.data.revision == resource.data.revision + 1
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /clubs/{clubId}/publicMeeting/{meetingId}/participants/{participantDocumentId} {
+      function isPubliclyReferencedParticipant() {
+        let meetingPath = currentMeetingPath(clubId);
+        return meetingId == "current"
+          && exists(meetingPath)
+          && meetingReferencesParticipantInRole(
+            get(meetingPath).data,
+            participantDocumentId
+          );
+      }
+
+      allow get: if isClubAdmin(clubId)
+        || (isPubliclyReferencedParticipant()
+          && hasValidPublicParticipant(resource.data, participantDocumentId)
+          && resource.data.meetingRevision
+            == get(currentMeetingPath(clubId)).data.revision);
+      allow list: if false;
+      allow create, update: if meetingReferencesParticipantAfter(
+          clubId, meetingId, participantDocumentId
+        )
+        && isClubAdmin(clubId)
+        && hasValidPublicParticipant(request.resource.data, participantDocumentId)
+        && request.resource.data.meetingRevision == getAfter(currentMeetingPath(clubId)).data.revision;
+      allow delete: if meetingAdvancedForParticipantWrite(clubId, meetingId)
+        && isClubAdmin(clubId)
+        && !meetingReferencesParticipant(
+          getAfter(currentMeetingPath(clubId)).data,
+          participantDocumentId
+        );
     }
 
     match /{document=**} {

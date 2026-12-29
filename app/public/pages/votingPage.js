@@ -1,7 +1,9 @@
 // Voting Form Page
 function renderVotingPage() {
   const { categoryId } = router.pageParams;
-  if (state.meeting.status !== 'active') return renderAttendeePage();
+  if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
+    return renderAttendeePage();
+  }
   const category = state.getVotingCategories().find((c) => c.id === categoryId);
 
   if (!category) {
@@ -78,7 +80,7 @@ function attachVotingEvents() {
   });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    if (state.meeting.status !== 'active') {
+    if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
       router.navigateTo('home');
       return;
     }

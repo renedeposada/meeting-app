@@ -1,6 +1,6 @@
-# Toastmasters Meeting Companion - Copilot Instructions
+# Meeting Companion - Copilot Instructions
 
-This document contains the Product Requirements Document (PRD) and wireframes for the Toastmasters Meeting Companion application. Use this as reference for all development decisions and feature implementations.
+This document contains the Product Requirements Document (PRD) and wireframes for Meeting Companion. Use this as reference for all development decisions and feature implementations. Meeting Companion is a general-purpose meeting participation and administration tool; Doral Toastmasters is only the sample organization configuration.
 
 ---
 
@@ -9,36 +9,44 @@ This document contains the Product Requirements Document (PRD) and wireframes fo
 1. [PRD - Product Requirements Document](#prd)
 2. [Wireframes - UI/UX Specifications](#wireframes)
 
+## Current implementation boundary: Phase 3A
+
+- Persist only the member directory at `clubs/{clubId}/members/{memberId}`.
+- Read or write member records only for a currently signed-in, authorized Club Admin; reuse the existing Firebase app, auth session, and configured club ID.
+- Keep member emails out of `AppState`, attendee rendering, and public attendee data. Never load the member collection on an attendee route.
+- Enforce same-club Admin authorization and member schema in `firestore.rules`; do not allow member deletion or access to other Firestore paths.
+- Keep meeting setup, feedback, votes, results, and meeting lifecycle in memory. Do not persist them or add a public participant projection until Phase 3B.
+- Keep any prototype meeting participants synthetic and separate from the Firestore directory. Do not put real member details in public source, fixtures, or documentation.
+
 ---
 
 ## PRD
 
-# Product Requirements Document: Toastmasters Meeting Companion
+# Product Requirements Document: Meeting Companion
 
 **Status:** MVP Draft  
-**Initial deployment:** Doral Toastmasters club  
-**Future direction:** Multi-club public release  
+**Initial deployment:** Doral Toastmasters (sample organization)
+**Future direction:** General-purpose meeting support for different organizations; additional capabilities remain exploratory
 **Platform:** Mobile-first web application  
 **Proposed frontend:** GitHub Pages  
 **Proposed backend:** Firebase  
-**Primary principle:** **Digitize the ballot, not the meeting.**
+**Primary principle:** **Support participation, don't replace the meeting.**
 
 ### 1. Product Overview
 
-The Toastmasters Meeting Companion is a lightweight web application designed to replace the paper **Ballots and Brief Evaluations** slip currently used during Toastmasters meetings.
+Meeting Companion is a lightweight meeting companion that helps organizations simplify participation and administration.
 
-The application will focus on two activities:
+The first MVP focuses on collecting participant feedback and conducting meeting votes. It also includes viewing voting results, managing meeting participants, and preparing consolidated feedback for delivery.
 
-1. **Providing useful written feedback** to selected meeting participants.
-2. **Voting** for Best Speaker, Best Evaluator, and Best Table Topics Speaker.
+The initial configuration retains the existing Doral Toastmasters meeting workflows and award categories. Organization names and meeting roles are configuration data, not the product identity.
 
-The application should reduce paperwork without changing how the Toastmasters meeting itself operates.
+The product vision is broader than the initial MVP: it should be useful for different organizations and types of meetings without making one meeting format define the application.
 
-It is **not** intended to become an agenda system, timer, Pathways manager, attendance system, or full club-management platform.
+The product may eventually support attendance tracking, meeting agendas, meeting preparation, additional voting formats, and other lightweight participation and administration capabilities. These are strategic possibilities, not committed roadmap items or current implementation requirements.
 
 ### Product purpose
 
-> **Help people get better at public speaking while making them less concerned about the paperwork.**
+> **Help people participate in meetings and handle meeting administration with less friction.**
 
 The application should stay in the background of the meeting. It should be fast enough that a participant can scan the permanent QR code, provide feedback or vote, put the phone away, and return attention to the meeting.
 
@@ -74,11 +82,11 @@ If a feature isn't necessary for feedback, voting, results, member administratio
 
 #### 3.2 The meeting remains primary
 
-The application supports the Toastmasters meeting.
+The application supports the meeting.
 
 It does not control the meeting.
 
-For example, the existing Timer still manages the one-minute feedback period. The application does not need a feedback countdown.
+For example, existing meeting practices continue to manage timing. The application does not need a feedback countdown.
 
 #### 3.3 No unnecessary attendee friction
 
@@ -95,11 +103,11 @@ Attendees should not:
 
 Member email addresses must never be exposed to meeting attendees or delivered to the public client.
 
-#### 3.5 Multi-club architecture, single-club MVP
+#### 3.5 Organization-ready architecture, single-organization MVP
 
-The MVP only needs to operate Doral Toastmasters, but permanent data and security boundaries should be associated with a `clubId`.
+The MVP initially operates with Doral Toastmasters as its sample organization, but permanent data and security boundaries should be associated with the existing `clubId`.
 
-Multi-club administration itself is **not** an MVP requirement.
+Multi-organization administration itself is **not** an MVP requirement.
 
 #### 3.6 Low operating cost
 
@@ -324,7 +332,7 @@ Enter a display name.
 
 Example:
 
-`Michael Smith`
+`Sample Evaluator Two`
 
 A guest does not automatically become a permanent club member.
 
@@ -366,11 +374,11 @@ From the attendee home screen, eligible recipients should be immediately visible
 
 ### 14. Feedback Form
 
-The form should encourage concise, useful Toastmasters feedback.
+The form should encourage concise, useful participant feedback.
 
 #### Recipient
 
-**Maria Smith**  
+**Sample Speaker One**<br>
 Prepared Speaker
 
 #### Field 1
@@ -417,7 +425,7 @@ Because attendees are not authenticated, the MVP should not imply that sender na
 
 The application imposes **no one-minute software timer**.
 
-The existing Toastmasters Timer continues to manage the meeting's one-minute feedback period.
+The existing meeting Timer continues to manage the one-minute feedback period.
 
 Feedback remains available throughout the active meeting.
 
@@ -475,7 +483,7 @@ Votes are anonymous.
 
 The system should not intentionally maintain a relationship such as:
 
-> Rene voted for Maria.
+> Sample Participant voted for Sample Speaker One.
 
 Vote data should concern the candidate/category rather than building attendee voting profiles.
 
@@ -725,7 +733,7 @@ From the beginning:
 - club approval
 - club discovery
 - invitations
-- Toastmasters club-number lookup
+- organization identifier lookup
 - cross-club member management
 - subscription/payment handling
 - multi-club analytics
@@ -766,15 +774,10 @@ This list should be treated as a product boundary, not a future development back
 - speech timing
 - attendance
 
-#### Toastmasters administration
+#### Organization-specific administration
 
-- Pathways integration
-- speech-project tracking
-- Distinguished Club Program
-- member achievements
-- dues
-- club officer management
-- Toastmasters International integration
+- organization-specific learning or achievement integrations
+- organization membership administration
 
 #### Accounts
 
@@ -841,17 +844,23 @@ The MVP is ready for club testing when this complete scenario works:
 
 If those 30 conditions work cleanly, **the product has a real MVP**.
 
-### 36. Product North Star
+### 36. Product Vision and North Star
 
-> **Listen -> Give feedback -> Vote -> Put the phone away.**
+Meeting Companion is a general-purpose meeting participation and administration tool. The current MVP remains focused on feedback and voting for the initial organization's configured meeting workflows.
 
-That should be the experience protected as the app evolves.
+Future possibilities may include attendance tracking, meeting agendas, meeting preparation, additional voting formats, and other lightweight participation tools. These ideas are exploratory, not committed roadmap items, and are not requirements for this MVP.
+
+### **Listen -> Give feedback -> Vote -> Put the phone away.**
+
+This describes the initial MVP experience; other meeting formats and capabilities may be considered later without changing the product's general identity.
 
 ---
 
 ## WIREFRAMES
 
-# Toastmasters Meeting Companion: MVP wireframes
+# Meeting Companion: MVP wireframes
+
+Doral Toastmasters is the sample organization shown in these wireframes. Its name is configurable meeting data, not product branding; Meeting Companion is intended for different organizations and meeting types.
 
 Low-fidelity layouts based on the MVP PRD. These describe content and navigation, not visual styling or an implementation.
 
@@ -888,19 +897,19 @@ Admin access is authenticated and authorized for the club. The permanent attende
 |                                  |
 | Give Feedback                    |
 |                                  |
-| Maria Smith                      |
+| Sample Speaker One                      |
 | Prepared Speaker  [Give Feedback] |
 |                                  |
-| John Smith                       |
+| Sample Speaker Two                       |
 | Prepared Speaker  [Give Feedback] |
 |                                  |
-| Rene De Posada                   |
+| Sample Toastmaster                   |
 | Toastmaster       [Give Feedback] |
 |                                  |
-| Sarah Smith                      |
+| Sample Topicsmaster                      |
 | Topicsmaster      [Give Feedback] |
 |                                  |
-| Alex Smith                       |
+| Sample General Evaluator                       |
 | General Evaluator [Give Feedback] |
 |                                  |
 | Vote                             |
@@ -918,7 +927,7 @@ Only configured, feedback-eligible recipients appear. The list can scroll vertic
 +----------------------------------+
 | [< Home]         Give Feedback   |
 |                                  |
-| Maria Smith                      |
+| Sample Speaker One                      |
 | Prepared Speaker                 |
 |                                  |
 | What worked well?                |
@@ -958,8 +967,8 @@ When the checkbox is selected, reveal a name entry or selection control. It appl
 | [< Home]       Best Speaker      |
 |                                  |
 | Choose one:                      |
-| ( ) Maria Smith                  |
-| ( ) John Smith                   |
+| ( ) Sample Speaker One                  |
+| ( ) Sample Speaker Two                   |
 |                                  |
 | [         Submit Vote          ] |
 +----------------------------------+
@@ -1026,9 +1035,9 @@ Show authentication or club-authorization errors clearly. Sign-in is for adminis
 +----------------------------------------------------+
 | Members                              [Add member]  |
 |                                                    |
-| Maria Smith    maria@example.com    Active  [Edit] |
-| John Smith     john@example.com     Active  [Edit] |
-| Alex Smith     alex@example.com   Inactive  [Edit] |
+| Sample Speaker One    speaker.one@example.invalid    Active  [Edit] |
+| Sample Speaker Two     speaker.two@example.invalid     Active  [Edit] |
+| Sample General Evaluator     general.evaluator@example.invalid   Inactive  [Edit] |
 +----------------------------------------------------+
 
 Add / edit member
@@ -1064,8 +1073,8 @@ Adding a member uses the same fields. Deactivation retains the directory record;
 | General Evaluator  [Select member              v]  |
 |                                                    |
 | Evaluators                                         |
-| Jennifer Smith                            [Remove] |
-| Michael Smith                             [Remove] |
+| Sample Evaluator One                            [Remove] |
+| Sample Evaluator Two                             [Remove] |
 | [Add evaluator]                                    |
 |                                                    |
 | Table Topics participants                          |
@@ -1106,14 +1115,14 @@ A guest is a meeting participant, not a permanent member, and needs no email. Th
 | Results                                            |
 |                                                    |
 | Best Speaker                                       |
-| Maria Smith       9                                |
-| John Smith        5                                |
-| Winner: Maria Smith                                |
+| Sample Speaker One       9                                |
+| Sample Speaker Two        5                                |
+| Winner: Sample Speaker One                                |
 |                                                    |
 | Best Evaluator                                     |
-| Jennifer Smith    8                                |
-| Michael Smith     8                                |
-| Tie: Jennifer Smith, Michael Smith                 |
+| Sample Evaluator One    8                                |
+| Sample Evaluator Two     8                                |
+| Tie: Sample Evaluator One, Sample Evaluator Two                 |
 |                                                    |
 | Best Table Topics Speaker                          |
 | No votes yet.                                      |
@@ -1166,9 +1175,9 @@ Results are admin-only. During an active meeting they may change; after finishin
 | Feedback and voting are closed.                    |
 |                                                    |
 | Feedback delivery                                  |
-| Maria Smith        Sent                            |
-| John Smith         Pending                         |
-| Rene De Posada     Failed                 [Retry]  |
+| Sample Speaker One        Sent                            |
+| Sample Speaker Two         Pending                         |
+| Sample Toastmaster     Failed                 [Retry]  |
 |                                                    |
 | [Reset for New Meeting]                            |
 +----------------------------------------------------+

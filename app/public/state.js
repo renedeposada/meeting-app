@@ -3,12 +3,55 @@ class AppState {
   constructor() {
     this.meeting = structuredClone(SAMPLE_DATA.meeting);
     this.club = structuredClone(SAMPLE_DATA.club);
+    this.meetingSyncStatus = 'loaded';
+    this.meetingSyncMessage = '';
+    this.meetingRevision = 0;
+    this.meetingExists = true;
     this.feedback = [];
     this.votes = [];
     this.userVoted = {};
     this.currentPage = 'home';
     this.pageParams = {};
     this.nextId = 0;
+  }
+
+  beginMeetingSync(clearCurrentMeeting = false) {
+    this.meetingSyncStatus = 'loading';
+    this.meetingSyncMessage = '';
+    if (clearCurrentMeeting) {
+      this.meeting = {
+        status: 'ready',
+        preparedSpeakers: [],
+        toastmaster: null,
+        topicsmaster: null,
+        generalEvaluator: null,
+        evaluators: [],
+        tableTopicsParticipants: [],
+      };
+      this.meetingRevision = 0;
+      this.meetingExists = false;
+    }
+  }
+
+  applyMeetingSnapshot(snapshot) {
+    this.meeting = structuredClone({
+      status: snapshot.meeting.status,
+      preparedSpeakers: snapshot.meeting.preparedSpeakers,
+      toastmaster: snapshot.meeting.toastmaster,
+      topicsmaster: snapshot.meeting.topicsmaster,
+      generalEvaluator: snapshot.meeting.generalEvaluator,
+      evaluators: snapshot.meeting.evaluators,
+      tableTopicsParticipants: snapshot.meeting.tableTopicsParticipants,
+    });
+    this.meetingRevision = snapshot.revision;
+    this.meetingExists = snapshot.exists;
+    this.meetingSyncStatus = 'loaded';
+    this.meetingSyncMessage = '';
+  }
+
+  failMeetingSync(message) {
+    this.meetingSyncStatus = 'error';
+    this.meetingSyncMessage = message;
   }
 
   createId() {
@@ -59,6 +102,12 @@ class AppState {
       evaluators: [],
       tableTopicsParticipants: [],
     };
+    this.feedback = [];
+    this.votes = [];
+    this.userVoted = {};
+  }
+
+  clearLocalActivity() {
     this.feedback = [];
     this.votes = [];
     this.userVoted = {};

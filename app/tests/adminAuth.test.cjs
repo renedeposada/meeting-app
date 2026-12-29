@@ -155,6 +155,18 @@ test('unreadable Admin document denies access without exposing the Firebase erro
   assert.ok(harness.logs.some(([level]) => level === 'error'));
 });
 
+test('permission-denied Admin reads are treated as unauthorized', async () => {
+  const harness = createAuthHarness({
+    readError: { code: 'permission-denied', message: 'private Firestore detail' },
+  });
+
+  await harness.emitAuthState({ uid: 'firebase-user-123' });
+
+  assert.equal(harness.service.status, 'unauthorized');
+  assert.equal(harness.service.user.uid, 'firebase-user-123');
+  assert.ok(harness.logs.some(([level]) => level === 'error'));
+});
+
 test('authentication restoration errors invalidate pending authorization checks', async () => {
   let resolveRead;
   const harness = createAuthHarness();

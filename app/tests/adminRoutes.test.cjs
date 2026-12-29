@@ -38,7 +38,7 @@ function createApp(status, currentPage) {
     attachAdminEventListeners() {},
   });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8'), context);
-  const app = new (vm.runInContext('ToastmastersApp', context))();
+  const app = new (vm.runInContext('MeetingCompanionApp', context))();
 
   return { adminAuth, app, appElement, calls, router, window };
 }
@@ -92,4 +92,86 @@ test('signing out redirects a protected Admin route to the login screen', () => 
 
   assert.equal(window.location.hash, 'admin/login');
   assert.equal(appElement.innerHTML, 'login');
+});
+
+test('the app keeps one public meeting listener and reflects its updates', () => {
+  const appElement = { innerHTML: '' };
+  const routes = new Map();
+  const windowListeners = {};
+  const domListeners = {};
+  const callbacks = {};
+  let subscriptionCount = 0;
+  let unsubscribeCount = 0;
+  const router = {
+    currentPage: 'home',
+    pageParams: {},
+    register: (page, handler) => routes.set(page, handler),
+    subscribe() {},
+    getCurrentHandler: () => routes.get(router.currentPage),
+  };
+  const state = {
+    meeting: { status: 'active' },
+    meetingRevision: 0,
+    meetingSyncStatus: 'loaded',
+    beginMeetingSync(clear) {
+      this.meetingSyncStatus = 'loading';
+      if (clear) this.meeting = { status: 'ready' };
+    },
+    applyMeetingSnapshot(snapshot) {
+      this.meeting = snapshot.meeting;
+      this.meetingRevision = snapshot.revision;
+      this.meetingSyncStatus = 'loaded';
+    },
+    failMeetingSync() { this.meetingSyncStatus = 'error'; },
+  };
+  const context = vm.createContext({
+    document: {
+      getElementById: () => appElement,
+      addEventListener: (event, listener) => { domListeners[event] = listener; },
+    },
+    window: {
+      location: { hash: '' },
+      addEventListener: (event, listener) => { windowListeners[event] = listener; },
+    },
+    router,
+    state,
+    adminAuth: { status: 'signed-out', subscribe() {} },
+    meetingService: {
+      subscribeToCurrentMeeting(onUpdate, onError) {
+        subscriptionCount += 1;
+        callbacks.onUpdate = onUpdate;
+        callbacks.onError = onError;
+        return () => { unsubscribeCount += 1; };
+      },
+    },
+    renderAttendeePage: () => state.meetingSyncStatus === 'loading'
+      ? 'loading'
+      : `meeting:${state.meeting.status}`,
+    renderFeedbackPage: () => 'feedback',
+    renderFeedbackConfirmationPage: () => 'feedback-confirmation',
+    renderVotingPage: () => 'vote',
+    renderVoteConfirmationPage: () => 'vote-confirmation',
+    renderAdminLoginPage: () => 'login',
+    renderAdminCheckingPage: () => 'checking',
+    renderAdminDashboard: () => 'admin',
+    attachFeedbackEvents() {},
+    attachVotingEvents() {},
+    attachAdminLoginEvents() {},
+    attachAdminEventListeners() {},
+  });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/app.js'), 'utf8'), context);
+  domListeners.DOMContentLoaded();
+
+  assert.equal(subscriptionCount, 1);
+  assert.equal(appElement.innerHTML, 'loading');
+  context.window.meetingApp.start();
+  assert.equal(subscriptionCount, 1);
+
+  callbacks.onUpdate({ meeting: { status: 'active' }, revision: 1, exists: true });
+  assert.equal(appElement.innerHTML, 'meeting:active');
+  callbacks.onUpdate({ meeting: { status: 'finished' }, revision: 2, exists: true });
+  assert.equal(appElement.innerHTML, 'meeting:finished');
+
+  windowListeners.beforeunload();
+  assert.equal(unsubscribeCount, 1);
 });
