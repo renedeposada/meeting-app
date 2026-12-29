@@ -41,52 +41,53 @@ Run the regression tests with `npm test` from the `app/` directory
 
 ## Prototype
 
-The sample meeting starts active. The home screen links to feedback forms and
-voting categories for Best Speaker, Best Evaluator, and Best Table Topics
-Speaker. Use the **Admin** link or `/#admin/login` to access meeting control,
-members, setup, and results. Admins sign in with Google; attendees do not need
-an account.
+The attendee home screen reflects the current meeting and links to feedback
+forms and voting categories for Best Speaker, Best Evaluator, and Best Table
+Topics Speaker. A new meeting is Ready until an Admin configures and starts it.
+Use the **Admin** link or `/#admin/login` to access meeting control, members,
+setup, and results. Admins sign in with Google; attendees do not need an
+account.
 
 Use **Participant view** in the admin header to return to the meeting without
 signing out. The **Admin** link returns signed-in admins to the dashboard;
 **Sign out** ends the Firebase session.
 
-Admins can update members and meeting participants, view locally recorded
-feedback and voting results, and start, finish, or reset the meeting. To select
-multiple members in meeting setup, use Ctrl/Command-click. Enter each guest on
-a separate line. A reset clears meeting participants, feedback, and votes.
+Admins can update members and meeting participants, view feedback and voting
+results recorded in the current browser session, and start, finish, or reset
+the meeting. To select multiple members in meeting setup, use Ctrl/Command-click.
+Enter each guest on a separate line. Reset clears the persisted meeting
+configuration and this browser session's feedback and votes.
 
-Meeting setup, feedback, votes, results, and meeting status remain in browser
-memory and are lost on refresh; they are not shared between visitors. The
-Admin Members section is the only application data connected to Firestore in
-this phase. Feedback delivery is not implemented. The attendee prototype uses
-synthetic meeting participants only; they are not persistent member records
-and contain no email addresses.
+The current meeting configuration is shared through Firestore and survives
+refreshes. Feedback, votes, and their results remain local to the browser
+session and are not shared between visitors. Consolidated feedback email
+delivery is not implemented.
 
 ## Firebase development foundation
 
 The client initializes Firebase project `tm-meeting-companion-dev` through the
 Firebase Web compat SDK loaded from Google's CDN. The Firebase App,
 Authentication, and Cloud Firestore instances are exposed through
-`window.firebaseServices`. Initialization itself does not read or write
-Firestore; Admin authorization reads only the signed-in user's Admin document.
-An authorized Admin can then access that club's private member directory.
+`window.firebaseServices`. Initialization itself does not write Firestore. The
+attendee app reads the public-safe current meeting; Admin authorization reads
+only the signed-in user's Admin document. An authorized Admin can then access
+that club's private member directory and manage its current meeting.
 In the browser developer console, inspect `firebaseServices` and confirm
 `projectId` is `tm-meeting-companion-dev` and all three entries in `status` are
 `true`. The bootstrap also logs each successful initialization.
 
 The development Firebase Console has Google Authentication enabled, and the
 Admin sign-in uses that provider. The repository rules must be published before
-the client can read an authorization document or member directory. The
-Firestore database should contain Admin authorization documents and member
-records created through the authorized Admin interface. It does not contain
-meeting setup, feedback, votes, or results. Do not add real member information
-or email addresses to this repository. Keep any future production Firebase
-project separate from the development project.
+the client can read an authorization document, member directory, or current
+meeting. Firestore contains Admin authorization documents, member records, and
+the current meeting configuration. Feedback, votes, and results are not stored
+in Firestore. Do not add real member information or email addresses to this
+repository. Keep any future production Firebase project separate from the
+development project.
 
 GitHub Pages remains the frontend host; Firebase Hosting is not used. Firebase
 initialization failures are logged to the developer console without preventing
-the in-memory attendee prototype from loading.
+the attendee app from loading.
 
 ## Admin sign-in and authorization
 
@@ -118,13 +119,15 @@ user to get only their own Admin document when it contains Boolean
 `active: true` and String `role: "admin"`. It denies listing Admins and all
 client-side creation, update, and deletion. Member documents are readable,
 creatable, and updatable only by an Admin whose active Admin document belongs
-to that same club; member deletion and every other Firestore path remain
-denied. Adding this file does not publish rules to Firebase. A trusted project
-owner must open the development project in Firebase Console, go to
-**Firestore Database → Rules**, replace the rules with the contents of
-`firestore.rules`, and select **Publish** before Admin authorization and member
-directory access can work. No rules deployment workflow is configured in this
-repository.
+to that same club; member deletion and unrelated Firestore paths remain denied.
+The rules also allow public reads of the validated current meeting and its
+referenced safe participant documents, while denying participant listing and
+all attendee writes. Adding this file does not publish rules to Firebase. A
+trusted project owner must open the development project in Firebase Console,
+go to **Firestore Database → Rules**, replace the rules with the contents of
+`firestore.rules`, and select **Publish** before Admin authorization, member
+directory access, and attendee meeting sync can work. No rules deployment
+workflow is configured in this repository.
 
 To verify locally, start the static server as described above, open
 `http://localhost:8000/#admin/login`, and select **Sign in with Google**. The
@@ -137,8 +140,8 @@ sign out. Repeat the same steps on the GitHub Pages site after confirming that
 `localhost` and `renedeposada.github.io` are Firebase Authentication authorized
 domains.
 
-Meetings, feedback, votes, and results continue to use in-memory data. Keep
-production Firebase projects separate from `tm-meeting-companion-dev`.
+Feedback, votes, and results continue to use in-memory data. Keep production
+Firebase projects separate from `tm-meeting-companion-dev`.
 
 ## Persistent member directory (Phase 3A)
 
@@ -171,11 +174,44 @@ case-insensitive duplicate email addresses within the club.
 
 The directory loads only in the authenticated Admin Members and Meeting Setup
 views. Member emails are not stored in `AppState`, used by attendee rendering,
-or included in the synthetic in-memory meeting fixture. An empty Firestore
+or included in the public meeting participant projection. An empty Firestore
 directory is shown as empty; the app never copies sample members into Firestore.
-Meeting setup, feedback, voting, results, and meeting lifecycle data remain
-in-memory. A public participant projection and persistence are deferred to
-Phase 3B.
+
+## Persistent current meeting (Phase 3B)
+
+Each club has one current meeting at:
+
+```text
+clubs/{clubId}/publicMeeting/current
+```
+
+The parent document stores meeting status, revision, and role-qualified
+participant document references. Public-safe participant records are stored in
+its `participants` subcollection and contain only a participant ID, display
+name, meeting role, guest flag, and meeting revision. Attendees can read the
+current meeting and only participant records referenced by it; they cannot
+list participant documents, read member records, or access Admin-only data.
+Participant display names are publicly visible to anyone accessing the
+permanent club URL. Member email addresses are never copied to either public
+meeting path.
+
+Authorized Admins save setup and change the Ready -> Active -> Finished
+lifecycle using transactions that update the meeting and participant records
+atomically. Participant `meetingRevision` values must match the current
+meeting's revision; clients and Security Rules reject stale participant
+records, so they are not displayed as current. Reset returns the current
+meeting to Ready and removes its participant records while preserving the club
+and member directory. The participant URL does not change. Feedback, votes,
+results, and feedback email delivery remain outside Firestore and are not
+persisted across browser sessions. The current setup supports up to 3 Prepared
+Speakers, 10 Evaluators, and 10 Table Topics participants per meeting; these
+are application and Security Rules bounds.
+
+Meeting persistence is enforced by [firestore.rules](firestore.rules). The
+rules are not deployed automatically. A trusted project owner must review and
+manually publish them in Firebase Console before using the persistent current
+meeting. The rules tests use only the local Firestore Emulator and a demo
+project ID; tests do not create or change live Firebase documents.
 
 ### Publish and verify the member rules
 
@@ -208,6 +244,7 @@ app/
     firebase.js                # Firebase app, Auth, and Firestore initialization
     adminAuth.js               # Google sign-in and club-scoped Admin authorization
     memberService.js           # Authorized, club-scoped Firestore member operations
+    meetingService.js          # Public-safe current meeting and Admin writes
     data.js                    # Synthetic in-memory meeting demo; no member directory
     state.js                   # In-memory application state
     router.js                  # Hash-based navigation
@@ -218,7 +255,7 @@ planning/
   TM-meeting-wireframes.md     # Wireframe specifications
 .github/
   copilot-instructions.md      # PRD and wireframes for Copilot
-firestore.rules                # Admin and member-directory access rules
+firestore.rules                # Admin, member-directory, and meeting access rules
 firebase.json                 # Local Firestore Emulator configuration for rules tests
 ```
 
@@ -232,5 +269,6 @@ they are not a guarantee that every feature is implemented.
 In the repository's Pages settings, select **Deploy from a branch** and publish
 the desired branch from **/ (root)**. The root entry point uses relative asset
 paths so it also works under a GitHub Pages project subpath. This publishes a
-static prototype with Firebase-backed Admin authentication; Firebase Hosting
-is not used, and application data is not persisted.
+static app with Firebase-backed Admin authentication and current meeting
+configuration; Firebase Hosting is not used. Feedback and voting activity
+remains local to each browser session.

@@ -7,6 +7,16 @@ let memberDirectory = {
   saving: false,
 };
 let memberDirectoryRequestId = 0;
+const meetingUi = {
+  setupSaving: false,
+  setupMessage: '',
+  setupMessageIsError: false,
+  setupConflict: false,
+  actionSaving: false,
+  actionMessage: '',
+  actionMessageIsError: false,
+  actionConflict: false,
+};
 
 function clearMemberDirectory() {
   memberDirectoryRequestId += 1;
@@ -63,6 +73,17 @@ function renderAdminDashboard() {
 }
 
 function renderMeetingControlSection() {
+  if (state.meetingSyncStatus === 'loading') {
+    return '<div class="card"><h2>Meeting Control</h2><p class="text-muted" role="status">Loading the current meeting...</p></div>';
+  }
+  if (state.meetingSyncStatus === 'error') {
+    return `<div class="card">
+      <h2>Meeting Control</h2>
+      <p class="text-error" role="alert">Meeting information is temporarily unavailable.</p>
+      <button type="button" data-action="retry-meeting" class="btn btn-secondary">Retry</button>
+    </div>`;
+  }
+
   const { status } = state.meeting;
   const actions = {
     ready: '<button type="button" data-action="start" class="btn btn-success">Start meeting</button>',
@@ -74,7 +95,11 @@ function renderMeetingControlSection() {
     <div class="card">
       <h2>Meeting Control</h2>
       <p class="font-semibold mb-4">Status: ${escapeHtml(status.toUpperCase())}</p>
-      ${actions[status]}
+      ${actions[status].replace('<button', `<button ${meetingUi.actionSaving ? 'disabled' : ''}`)}
+      <p class="${meetingUi.actionMessageIsError ? 'text-error' : 'text-success'}" role="${meetingUi.actionMessageIsError ? 'alert' : 'status'}">${escapeHtml(meetingUi.actionMessage)}</p>
+      ${meetingUi.actionConflict
+        ? '<button type="button" data-action="retry-meeting" class="btn btn-secondary">Reload latest meeting</button>'
+        : ''}
     </div>
   `;
 }
@@ -145,6 +170,19 @@ function memberOptions(selectedIds = []) {
 }
 
 function renderMeetingSetupSection() {
+  if (state.meetingSyncStatus !== 'loaded') {
+    const loading = state.meetingSyncStatus === 'loading';
+    return `<div class="card">
+      <h2>Meeting Setup</h2>
+      <p class="${loading ? 'text-muted' : 'text-error'}" role="${loading ? 'status' : 'alert'}">${loading
+        ? 'Loading the current meeting...'
+        : 'Meeting information is temporarily unavailable.'}</p>
+      ${loading
+        ? ''
+        : '<button type="button" data-action="retry-meeting" class="btn btn-secondary">Retry</button>'}
+    </div>`;
+  }
+
   if (memberDirectory.status !== 'loaded') {
     const loading = memberDirectory.status === 'idle' || memberDirectory.status === 'loading';
     const message = loading ? 'Loading members...' : memberDirectory.message;
@@ -167,7 +205,7 @@ function renderMeetingSetupSection() {
   const guests = meeting.tableTopicsParticipants.filter((participant) => participant.isGuest)
     .map((guest) => guest.name).join('\n');
   return `
-    <form id="setupForm" class="card space-y-6">
+    <form id="setupForm" class="card space-y-6" data-revision="${state.meetingRevision}" data-dirty="false">
       <h2>Meeting Setup</h2>
       <p class="text-muted">Status: ${escapeHtml(meeting.status)}</p>
       <h3>Prepared Speakers</h3>
@@ -192,13 +230,17 @@ function renderMeetingSetupSection() {
         <label for="guests">Table Topics guests (one name per line)</label>
         <textarea id="guests" name="guests">${escapeHtml(guests)}</textarea>
       </div>
-      <button type="submit" class="btn btn-primary">Save setup</button>
-      <p id="setupMessage" role="status"></p>
+      <button type="submit" class="btn btn-primary" ${meetingUi.setupSaving ? 'disabled' : ''}>${meetingUi.setupSaving ? 'Saving...' : 'Save setup'}</button>
+      <p id="setupMessage" class="${meetingUi.setupMessageIsError ? 'text-error' : 'text-success'}" role="${meetingUi.setupMessageIsError ? 'alert' : 'status'}">${escapeHtml(meetingUi.setupMessage)}</p>
+      <button type="button" id="reloadSetupButton" data-action="reload-setup" class="btn btn-secondary" ${meetingUi.setupConflict ? '' : 'hidden'}>Reload latest configuration</button>
     </form>
   `;
 }
 
 function renderResultsSection() {
+  if (state.meetingSyncStatus !== 'loaded') {
+    return '<div class="card"><h2>Results</h2><p class="text-muted" role="status">Current meeting information is unavailable.</p></div>';
+  }
   const results = state.getVoteResults();
   return `
     <div class="card">
@@ -239,6 +281,82 @@ function refreshCurrentAdminContent() {
     content.innerHTML = renderMembersSection();
   } else if (router.currentPage === 'admin-meeting-setup') {
     content.innerHTML = renderMeetingSetupSection();
+  }
+}
+
+function refreshAdminPage() {
+  if (window.meetingApp) {
+    window.meetingApp.render();
+  } else {
+    refreshCurrentAdminContent();
+  }
+}
+
+async function performMeetingAction(action) {
+  if (meetingUi.actionSaving || state.meetingSyncStatus !== 'loaded') return;
+  meetingUi.actionSaving = true;
+  meetingUi.actionMessage = 'Saving meeting...';
+  meetingUi.actionMessageIsError = false;
+  meetingUi.actionConflict = false;
+  refreshAdminPage();
+
+  try {
+    const result = action === 'reset'
+      ? await meetingService.resetMeeting(state.meetingRevision, state.meeting)
+      : await meetingService.updateStatus(
+        action === 'start' ? 'active' : 'finished',
+        state.meetingRevision,
+        state.meeting
+      );
+    state.applyMeetingSnapshot(result);
+    if (action === 'reset') state.clearLocalActivity();
+    meetingUi.actionSaving = false;
+    meetingUi.actionMessage = action === 'reset'
+      ? 'Meeting reset for the next meeting.'
+      : action === 'start' ? 'Meeting started.' : 'Meeting finished.';
+    meetingUi.actionMessageIsError = false;
+    refreshAdminPage();
+  } catch (error) {
+    meetingUi.actionSaving = false;
+    meetingUi.actionMessage = error.message;
+    meetingUi.actionMessageIsError = true;
+    meetingUi.actionConflict = error.code === 'conflict';
+    refreshAdminPage();
+  }
+}
+
+async function reloadCurrentMeeting() {
+  if (state.meetingSyncStatus === 'error') {
+    window.meetingApp?.restartMeetingListener();
+    return;
+  }
+  try {
+    state.applyMeetingSnapshot(await meetingService.loadCurrentMeeting());
+    meetingUi.actionConflict = false;
+    meetingUi.actionMessage = '';
+    meetingUi.actionMessageIsError = false;
+    refreshAdminPage();
+  } catch (error) {
+    meetingUi.actionMessage = error.message;
+    meetingUi.actionMessageIsError = true;
+    refreshAdminPage();
+  }
+}
+
+async function reloadMeetingSetup() {
+  try {
+    state.applyMeetingSnapshot(await meetingService.loadCurrentMeeting());
+    meetingUi.setupSaving = false;
+    meetingUi.setupMessage = '';
+    meetingUi.setupMessageIsError = false;
+    meetingUi.setupConflict = false;
+    refreshAdminPage();
+  } catch (error) {
+    meetingUi.setupSaving = false;
+    meetingUi.setupMessage = error.message;
+    meetingUi.setupMessageIsError = true;
+    meetingUi.setupConflict = true;
+    refreshAdminPage();
   }
 }
 
@@ -285,19 +403,24 @@ function attachAdminEventListeners() {
       if (message) message.textContent = error.message;
     }
   });
-  content.addEventListener('click', (event) => {
+  content.addEventListener('click', async (event) => {
     const button = event.target.closest('button[data-action]');
     if (!button) return;
     const action = button.dataset.action;
     if (action === 'start') {
-      state.startMeeting();
-      router.navigateTo('admin/dashboard');
+      await performMeetingAction('start');
     } else if (action === 'finish' && confirm('Finish this meeting? Feedback and voting will close.')) {
-      state.finishMeeting();
-      router.navigateTo('admin/dashboard');
+      await performMeetingAction('finish');
     } else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, feedback, votes, and results will be cleared.')) {
-      state.resetMeeting();
-      router.navigateTo('admin/dashboard');
+      await performMeetingAction('reset');
+    } else if (action === 'retry-meeting') {
+      if (state.meetingSyncStatus === 'error') {
+        window.meetingApp?.restartMeetingListener();
+      } else {
+        await reloadCurrentMeeting();
+      }
+    } else if (action === 'reload-setup') {
+      await reloadMeetingSetup();
     } else if (action === 'retry-members') {
       loadMemberDirectory();
     } else if (action === 'add-member') {
@@ -311,6 +434,13 @@ function attachAdminEventListeners() {
       content.innerHTML = renderMembersSection();
     }
   });
+
+  const markSetupDirty = (event) => {
+    const form = event.target.closest?.('#setupForm');
+    if (form) form.dataset.dirty = 'true';
+  };
+  content.addEventListener('input', markSetupDirty);
+  content.addEventListener('change', markSetupDirty);
 
   content.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -348,12 +478,6 @@ function attachAdminEventListeners() {
           memberDirectory.members[existingIndex] = savedMember;
         }
 
-        const meetingMembers = [
-          ...state.meeting.preparedSpeakers, state.meeting.toastmaster, state.meeting.topicsmaster,
-          state.meeting.generalEvaluator, ...state.meeting.evaluators, ...state.meeting.tableTopicsParticipants,
-        ];
-        meetingMembers.filter((item) => item && item.id === savedMember.id)
-          .forEach((item) => { item.name = savedMember.name; });
         memberDirectory.saving = false;
         memberDirectory.message = 'Member saved.';
         memberDirectory.messageIsError = false;
@@ -375,11 +499,14 @@ function attachAdminEventListeners() {
     }
 
     if (form.id === 'setupForm') {
+      if (meetingUi.setupSaving) return;
       const member = (id) => memberDirectory.members.find((item) => item.id === id);
       const selected = (name) => data.getAll(name).map(member).filter(Boolean).map(({ id, name }) => ({ id, name }));
       const speakerIds = [data.get('speaker0'), data.get('speaker1'), data.get('speaker2')].filter(Boolean);
       if (new Set(speakerIds).size !== speakerIds.length) {
-        document.getElementById('setupMessage').textContent = 'Select each speaker only once.';
+        const message = document.getElementById('setupMessage');
+        message.textContent = 'Select each speaker only once.';
+        message.setAttribute('role', 'alert');
         return;
       }
       const role = (name) => {
@@ -389,20 +516,75 @@ function attachAdminEventListeners() {
       const oldGuests = state.meeting.tableTopicsParticipants.filter((item) => item.isGuest);
       const guestNames = data.get('guests').split('\n').map((name) => name.trim()).filter(Boolean);
       if (new Set(guestNames.map((name) => name.toLowerCase())).size !== guestNames.length) {
-        document.getElementById('setupMessage').textContent = 'Enter each guest only once.';
+        const message = document.getElementById('setupMessage');
+        message.textContent = 'Enter each guest only once.';
+        message.setAttribute('role', 'alert');
         return;
       }
-      state.meeting.preparedSpeakers = speakerIds.map(member).map(({ id, name }) => ({ id, name }));
-      state.meeting.toastmaster = role('toastmaster');
-      state.meeting.topicsmaster = role('topicsmaster');
-      state.meeting.generalEvaluator = role('generalEvaluator');
-      state.meeting.evaluators = selected('evaluators');
-      state.meeting.tableTopicsParticipants = [
-        ...selected('participants').map((item) => ({ ...item, isGuest: false })),
-        ...guestNames.map((name) => oldGuests.find((item) => item.name === name)
-          || { id: state.createId(), name, isGuest: true }),
-      ];
-      document.getElementById('setupMessage').textContent = 'Meeting setup saved.';
+
+      const remainingGuests = [...oldGuests];
+      const guests = guestNames.map((name, index) => {
+        const exactIndex = remainingGuests.findIndex((guest) => guest.name === name);
+        const previous = exactIndex >= 0
+          ? remainingGuests.splice(exactIndex, 1)[0]
+          : remainingGuests.shift() || oldGuests[index];
+        return previous
+          ? { id: previous.id, name, isGuest: true }
+          : { id: state.createId(), name, isGuest: true };
+      });
+      const nextMeeting = {
+        ...state.meeting,
+        preparedSpeakers: speakerIds.map(member).map(({ id, name }) => ({ id, name, isGuest: false })),
+        toastmaster: role('toastmaster'),
+        topicsmaster: role('topicsmaster'),
+        generalEvaluator: role('generalEvaluator'),
+        evaluators: selected('evaluators').map((item) => ({ ...item, isGuest: false })),
+        tableTopicsParticipants: [
+          ...selected('participants').map((item) => ({ ...item, isGuest: false })),
+          ...guests,
+        ],
+      };
+      meetingUi.setupSaving = true;
+      meetingUi.setupMessage = 'Saving meeting setup...';
+      meetingUi.setupMessageIsError = false;
+      meetingUi.setupConflict = false;
+      const saveButton = form.querySelector('button[type="submit"]');
+      const message = document.getElementById('setupMessage');
+      saveButton.disabled = true;
+      saveButton.textContent = 'Saving...';
+      message.textContent = meetingUi.setupMessage;
+      message.setAttribute('role', 'status');
+
+      try {
+        const result = await meetingService.saveConfiguration(
+          nextMeeting,
+          Number(form.dataset.revision),
+          state.meeting
+        );
+        state.applyMeetingSnapshot(result);
+        meetingUi.setupSaving = false;
+        meetingUi.setupMessage = 'Meeting setup saved.';
+        meetingUi.setupMessageIsError = false;
+        form.dataset.revision = String(result.revision);
+        form.dataset.dirty = 'false';
+        saveButton.disabled = false;
+        saveButton.textContent = 'Save setup';
+        message.textContent = meetingUi.setupMessage;
+        message.className = 'text-success';
+        message.setAttribute('role', 'status');
+      } catch (error) {
+        meetingUi.setupSaving = false;
+        meetingUi.setupMessage = error.message;
+        meetingUi.setupMessageIsError = true;
+        meetingUi.setupConflict = error.code === 'conflict';
+        message.textContent = error.message;
+        message.className = 'text-error';
+        message.setAttribute('role', 'alert');
+        saveButton.disabled = false;
+        saveButton.textContent = 'Save setup';
+        const reloadButton = document.getElementById('reloadSetupButton');
+        if (reloadButton) reloadButton.hidden = !meetingUi.setupConflict;
+      }
     }
   });
 
