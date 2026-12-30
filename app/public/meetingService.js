@@ -75,7 +75,13 @@ function normalizeParticipant(value, role, allowGuest = false) {
       || (allowGuest ? typeof value.isGuest !== 'boolean' : isGuest)) {
     throw meetingError('invalid-meeting', 'The meeting contains an invalid participant.');
   }
-  return { id, name, isGuest, role };
+  return {
+    id,
+    name,
+    isGuest,
+    role,
+    participantId: `${isGuest ? 'guest' : 'member'}:${id}`,
+  };
 }
 
 function normalizeParticipants(values, role, options = {}) {

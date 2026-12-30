@@ -4,7 +4,9 @@ function renderFeedbackPage() {
   if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
     return renderAttendeePage();
   }
-  const recipient = state.getFeedbackRecipients().find((r) => r.id === recipientId);
+  const recipient = state.getFeedbackRecipients().find((r) =>
+    r.id === recipientId || r.participantId === recipientId
+  );
 
   if (!recipient) {
     return '<div class="text-center p-4">Recipient not found</div>';
@@ -97,6 +99,18 @@ function attachFeedbackEvents() {
       form.appendChild(message);
     }
     if (message) message.textContent = '';
+    const recipient = state.getFeedbackRecipients().find((r) =>
+      r.id === router.pageParams.recipientId
+      || r.participantId === router.pageParams.recipientId
+    );
+    if (!recipient) {
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Send Feedback';
+      }
+      if (message) message.textContent = 'This feedback recipient is not eligible.';
+      return;
+    }
     try {
       const text = feedbackService.validateText(
         positive,
@@ -108,14 +122,14 @@ function attachFeedbackEvents() {
       await feedbackService.submit({
         clubId: window.firebaseServices.clubId,
         meetingGeneration: state.meetingGeneration,
-        recipientId: router.pageParams.recipientId,
+        recipientId: recipient.participantId,
         positive: text.positive,
         improvement: text.improvement,
         senderName: text.senderName,
         requestId,
       });
       state.submitFeedback(
-        router.pageParams.recipientId,
+        recipient.id,
         text.positive,
         text.improvement,
         text.senderName
