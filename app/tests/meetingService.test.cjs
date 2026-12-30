@@ -208,7 +208,9 @@ test('public meeting subscription reads only current public meeting participants
 
   assert.equal(failure, undefined);
   assert.equal(received.meeting.preparedSpeakers[0].id, 'member-speaker-1');
+  assert.equal(received.meeting.preparedSpeakers[0].participantId, 'member:member-speaker-1');
   assert.equal(received.meeting.tableTopicsParticipants[0].isGuest, true);
+  assert.equal(received.meeting.tableTopicsParticipants[0].participantId, 'guest:guest-local-1');
   assert.equal(received.revision, 1);
   assert.ok(harness.requestedPaths.includes('clubs/doral/publicMeeting/current'));
   assert.ok(harness.requestedPaths.some((item) => (

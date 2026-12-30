@@ -36,6 +36,20 @@ test('participant screens remain public and link to the appropriate Admin entry 
   }
 });
 
+test('feedback routes resolve raw and canonical member recipient IDs', () => {
+  const app = appContext();
+  vm.runInContext(`
+    state.meeting.status = 'active';
+    state.meeting.preparedSpeakers = [{ id: 'wx7pgMiS6QssCVkRls26', name: 'Alex Example' }];
+  `, app);
+
+  vm.runInContext("router.pageParams = { recipientId: 'wx7pgMiS6QssCVkRls26' }", app);
+  assert.match(app.renderFeedbackPage(), /Alex Example/);
+
+  vm.runInContext("router.pageParams = { recipientId: 'member:wx7pgMiS6QssCVkRls26' }", app);
+  assert.match(app.renderFeedbackPage(), /Alex Example/);
+});
+
 test('participant screens display the configured organization name', () => {
   const app = appContext();
   vm.runInContext("state.club.name = 'Community Center'", app);

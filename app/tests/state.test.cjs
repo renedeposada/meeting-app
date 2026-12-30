@@ -9,7 +9,10 @@ function createState() {
   for (const file of ['data.js', 'state.js']) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../public', file), 'utf8'), context);
   }
-  return vm.runInContext('({ state, sample: SAMPLE_DATA, escapeHtml })', context);
+  return vm.runInContext(
+    '({ state, sample: SAMPLE_DATA, escapeHtml, canonicalParticipantId })',
+    context
+  );
 }
 
 test('meeting setup determines feedback recipients and voting candidates', () => {
@@ -23,6 +26,39 @@ test('meeting setup determines feedback recipients and voting candidates', () =>
   assert.equal(state.getVotingCategories()[1].candidates.length, 0);
   assert.equal(state.getVotingCategories()[2].candidates[0].id, 'guest-1');
   assert.equal(sample.meeting.preparedSpeakers[0].id, 'demo-speaker-1');
+});
+
+test('feedback recipients expose canonical member and guest participant IDs', () => {
+  const { state } = createState();
+  state.meeting.preparedSpeakers = [{
+    id: 'wx7pgMiS6QssCVkRls26',
+    name: 'Alex Example',
+  }];
+  state.meeting.toastmaster = {
+    id: 'host-1',
+    name: 'Host Example',
+  };
+  state.meeting.topicsmaster = null;
+  state.meeting.generalEvaluator = null;
+
+  assert.equal(
+    state.getFeedbackRecipients()[0].participantId,
+    'member:wx7pgMiS6QssCVkRls26'
+  );
+  assert.equal(state.getFeedbackRecipients()[0].id, 'wx7pgMiS6QssCVkRls26');
+});
+
+test('canonical participant IDs are not prefixed twice and malformed IDs are rejected', () => {
+  const { canonicalParticipantId } = createState();
+  assert.equal(
+    canonicalParticipantId({ participantId: 'member:wx7pgMiS6QssCVkRls26', id: 'wx7pgMiS6QssCVkRls26' }),
+    'member:wx7pgMiS6QssCVkRls26'
+  );
+  assert.equal(
+    canonicalParticipantId({ id: 'guest-1', isGuest: true }),
+    'guest:guest-1'
+  );
+  assert.equal(canonicalParticipantId({ id: 'bad/id' }), null);
 });
 
 test('public demo data is synthetic meeting configuration, not a member directory', () => {

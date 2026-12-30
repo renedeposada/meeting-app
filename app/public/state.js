@@ -1,4 +1,17 @@
 // Application state management
+function canonicalParticipantId(participant) {
+  if (!participant || typeof participant !== 'object') return null;
+  if (typeof participant.participantId === 'string'
+      && /^(member|guest):[A-Za-z0-9_-]{1,128}$/.test(participant.participantId)) {
+    return participant.participantId;
+  }
+  if (typeof participant.id !== 'string'
+      || !/^[A-Za-z0-9_-]{1,128}$/.test(participant.id)) {
+    return null;
+  }
+  return `${participant.isGuest === true ? 'guest' : 'member'}:${participant.id}`;
+}
+
 class AppState {
   constructor() {
     this.meeting = structuredClone(SAMPLE_DATA.meeting);
@@ -167,7 +180,15 @@ class AppState {
         [this.meeting.generalEvaluator, 'General Evaluator'],
       ].filter(([member]) => member).map(([member, role]) => ({ ...member, role })),
     ];
-    return roles.filter((member, index) => roles.findIndex((other) => other.id === member.id) === index);
+    return roles
+      .map((member) => ({
+        ...member,
+        participantId: canonicalParticipantId(member),
+      }))
+      .filter((member) => member.participantId)
+      .filter((member, index, recipients) =>
+        recipients.findIndex((other) => other.participantId === member.participantId) === index
+      );
   }
 
   getVotingCategories() {

@@ -311,6 +311,26 @@ or history UI.
 
 ### Local Functions emulator
 
+The development frontend uses the deployed development endpoint by default:
+
+```text
+https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback
+```
+
+The configured endpoint is available as
+`window.firebaseServices.feedbackEndpoint`. For Emulator testing, open the static
+app with `?feedbackMode=emulator`, or set
+`window.firebaseServices.feedbackMode = "emulator"` before loading
+`app/public/firebase.js`. Emulator mode selects:
+
+```text
+http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback
+```
+
+Emulator mode does not require a Codespaces hostname check and does not route
+Codespaces or GitHub Pages traffic to the emulator unless explicitly selected.
+The deployed development endpoint is used for Codespaces and GitHub Pages.
+
 From `app/functions/`, install dependencies and start the local emulators from
 the repository root:
 
@@ -320,10 +340,12 @@ cd ../..
 firebase emulators:start --project tm-meeting-companion-dev
 ```
 
-On localhost, the browser `feedbackEndpoint` points to
-`http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback`.
+With Emulator mode explicitly selected, the browser `feedbackEndpoint` points
+to `http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback`.
 The static app can continue to run on port 8000 while the Functions emulator
-handles submissions.
+handles submissions. Verify the active selection in browser DevTools with
+`window.firebaseServices.feedbackMode` and
+`window.firebaseServices.feedbackEndpoint`.
 
 ### Deployment requires explicit approval
 
@@ -336,11 +358,10 @@ run emulator tests, then manually deploy:
 firebase deploy --only functions:submitFeedback,firestore:rules --project tm-meeting-companion-dev
 ```
 
-Only after this is done can the browser receive a deployed endpoint. Set
-`window.firebaseServices.feedbackEndpoint` to the deployed HTTPS URL in the
-frontend bootstrap or configure it explicitly in the deployment environment.
-Do not place Admin SDK credentials or service-account keys in GitHub Pages
-JavaScript.
+After deployment, the browser bootstrap selects the deployed HTTPS endpoint
+automatically in development and GitHub Pages modes. It may be inspected as
+`window.firebaseServices.feedbackEndpoint`. Do not place Admin SDK credentials
+or service-account keys in GitHub Pages JavaScript.
 
 Before deployment, configure Firestore TTL in Firebase Console for:
 

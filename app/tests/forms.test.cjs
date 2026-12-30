@@ -39,13 +39,20 @@ test('feedback form attaches handlers, records named feedback, and navigates', a
     improve: element({ value: 'Slower' }),
   };
   let submitted;
+  let submittedPayload;
   const context = loadPage('feedbackPage.js', elements, {
-    router: { pageParams: { recipientId: 'member-1' } },
+    router: { pageParams: { recipientId: 'wx7pgMiS6QssCVkRls26' } },
     state: {
       meeting: { status: 'active' },
       meetingSyncStatus: 'loaded',
       meetingGeneration: 4,
       submitFeedback: (...args) => { submitted = args; },
+      getFeedbackRecipients: () => [{
+        id: 'wx7pgMiS6QssCVkRls26',
+        participantId: 'member:wx7pgMiS6QssCVkRls26',
+        name: 'Alex Example',
+        role: 'Prepared Speaker',
+      }],
     },
     window: {
       location: { hash: '' },
@@ -59,7 +66,10 @@ test('feedback form attaches handlers, records named feedback, and navigates', a
         senderName: includeName ? senderName : null,
       }),
       createRequestId: () => '12345678-1234-1234-1234-123456789012',
-      submit: async () => ({ success: true, feedbackId: 'feedback-test' }),
+      submit: async (payload) => {
+        submittedPayload = payload;
+        return { success: true, feedbackId: 'feedback-test' };
+      },
     },
   });
   context.attachFeedbackEvents();
@@ -67,8 +77,49 @@ test('feedback form attaches handlers, records named feedback, and navigates', a
   assert.equal(elements.nameField.style.display, 'block');
   assert.equal(elements.senderName.required, true);
   await elements.feedbackForm.dispatch('submit');
-  assert.deepEqual(submitted, ['member-1', 'Clear', 'Slower', 'Guest']);
+  assert.deepEqual(submitted, ['wx7pgMiS6QssCVkRls26', 'Clear', 'Slower', 'Guest']);
+  assert.equal(submittedPayload.recipientId, 'member:wx7pgMiS6QssCVkRls26');
+  assert.equal(submittedPayload.meetingGeneration, 4);
   assert.equal(context.window.location.hash, 'feedback-confirmation');
+});
+
+test('feedback form rejects an unknown recipient before submission', async () => {
+  const message = element({ textContent: '' });
+  const submitButton = element({ disabled: false, textContent: '' });
+  const elements = {
+    feedbackForm: element({
+      querySelector: () => submitButton,
+      appendChild: () => {},
+    }),
+    includeName: element({ checked: false }),
+    nameField: element({ style: {} }),
+    senderName: element({ value: '', required: false }),
+    wellWorked: element({ value: 'Clear and useful.' }),
+    improve: element({ value: '' }),
+    feedbackSubmitMessage: message,
+  };
+  let submitted = false;
+  const context = loadPage('feedbackPage.js', elements, {
+    router: { pageParams: { recipientId: 'unknown-recipient' } },
+    state: {
+      meeting: { status: 'active' },
+      meetingSyncStatus: 'loaded',
+      meetingGeneration: 4,
+      getFeedbackRecipients: () => [],
+      submitFeedback: () => { submitted = true; },
+    },
+    window: { location: { hash: '' }, firebaseServices: { clubId: 'doral' } },
+    feedbackService: {
+      validateText: () => ({ positive: 'Clear and useful.', improvement: '', senderName: null }),
+      createRequestId: () => '12345678-1234-1234-1234-123456789012',
+      submit: async () => { submitted = true; },
+    },
+  });
+  context.attachFeedbackEvents();
+  await elements.feedbackForm.dispatch('submit');
+  assert.equal(submitted, false);
+  assert.equal(submitButton.disabled, false);
+  assert.match(message.textContent, /not eligible/);
 });
 
 test('voting form enables submission and records the selected candidate', () => {
