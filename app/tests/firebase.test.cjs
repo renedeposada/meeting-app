@@ -4,10 +4,14 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function loadFirebaseBootstrap(firebase, logs = []) {
+function loadFirebaseBootstrap(firebase, logs = [], windowOverrides = {}) {
   const context = vm.createContext({
     firebase,
-    window: { firebase },
+    window: {
+      firebase,
+      location: { hostname: 'localhost', search: '', ...windowOverrides.location },
+      ...windowOverrides,
+    },
     console: {
       info: (...args) => logs.push(['info', ...args]),
       error: (...args) => logs.push(['error', ...args]),
@@ -50,6 +54,73 @@ test('Firebase bootstrap initializes and exposes app, Auth, and Firestore', () =
 
   vm.runInContext(script, context);
   assert.equal(initializeCount, 1);
+});
+
+test('Firebase bootstrap uses the deployed feedback endpoint by default', () => {
+  const app = { name: 'default', options: {} };
+  const firebase = {
+    apps: [],
+    initializeApp(config) {
+      app.options = config;
+      firebase.apps.push(app);
+      return app;
+    },
+    auth: () => ({ service: 'auth' }),
+    firestore: () => ({ service: 'firestore' }),
+  };
+  const { context } = loadFirebaseBootstrap(firebase);
+
+  assert.equal(context.window.firebaseServices.feedbackMode, 'deployed');
+  assert.equal(
+    context.window.firebaseServices.feedbackEndpoint,
+    'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback'
+  );
+});
+
+test('Firebase bootstrap supports explicit Emulator feedback mode', () => {
+  const app = { name: 'default', options: {} };
+  const firebase = {
+    apps: [],
+    initializeApp(config) {
+      app.options = config;
+      firebase.apps.push(app);
+      return app;
+    },
+    auth: () => ({ service: 'auth' }),
+    firestore: () => ({ service: 'firestore' }),
+  };
+  const { context } = loadFirebaseBootstrap(firebase, [], {
+    firebaseServices: { feedbackMode: 'emulator' },
+  });
+
+  assert.equal(context.window.firebaseServices.feedbackMode, 'emulator');
+  assert.equal(
+    context.window.firebaseServices.feedbackEndpoint,
+    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
+  );
+});
+
+test('Firebase bootstrap supports explicit Emulator mode query parameter', () => {
+  const app = { name: 'default', options: {} };
+  const firebase = {
+    apps: [],
+    initializeApp(config) {
+      app.options = config;
+      firebase.apps.push(app);
+      return app;
+    },
+    auth: () => ({ service: 'auth' }),
+    firestore: () => ({ service: 'firestore' }),
+  };
+  const { context } = loadFirebaseBootstrap(firebase, [], {
+    location: { hostname: 'example.app.github.dev', search: '?feedbackMode=emulator' },
+  });
+
+  assert.equal(context.window.firebaseServices.feedbackMode, 'emulator');
+  assert.equal(
+    context.window.firebaseServices.feedbackEndpoint,
+    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
+  );
 });
 
 test('Firebase bootstrap does not block the prototype when the SDK is unavailable', () => {

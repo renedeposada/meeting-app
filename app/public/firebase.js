@@ -21,12 +21,29 @@
   };
 
   window.firebaseServices = services;
+  services.projectId = services.projectId || firebaseConfig.projectId;
   services.clubId = services.clubId || 'doral';
+  services.app = services.app || null;
+  services.auth = services.auth || null;
+  services.firestore = services.firestore || null;
+  services.status = services.status || {
+    app: false,
+    authentication: false,
+    firestore: false,
+  };
+  const deployedFeedbackEndpoint =
+    'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback';
+  const emulatorFeedbackEndpoint =
+    `http://127.0.0.1:5001/${firebaseConfig.projectId}/us-central1/submitFeedback`;
+  const search = window.location?.search || '';
+  const explicitEmulatorMode =
+    services.feedbackMode === 'emulator'
+    || /(?:^|[?&])feedbackMode=emulator(?:&|$)/.test(search);
+  services.feedbackMode = explicitEmulatorMode ? 'emulator' : 'deployed';
   if (!services.feedbackEndpoint) {
-    const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location?.hostname);
-    services.feedbackEndpoint = isLocalhost
-      ? `http://127.0.0.1:5001/${firebaseConfig.projectId}/us-central1/submitFeedback`
-      : null;
+    services.feedbackEndpoint = explicitEmulatorMode
+      ? emulatorFeedbackEndpoint
+      : deployedFeedbackEndpoint;
   }
 
   if (services.status.app && services.status.authentication && services.status.firestore) {
