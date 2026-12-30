@@ -59,9 +59,10 @@ Enter each guest on a separate line. Reset clears the persisted meeting
 configuration and this browser session's feedback and votes.
 
 The current meeting configuration is shared through Firestore and survives
-refreshes. Feedback, votes, and their results remain local to the browser
-session and are not shared between visitors. Consolidated feedback email
-delivery is not implemented.
+refreshes. Persistent written feedback is implemented through a trusted
+Firebase Cloud Functions endpoint; live deployment remains separate from this
+repository's GitHub Pages frontend. Votes and results remain local to the
+browser session. Consolidated feedback email delivery is not implemented.
 
 ## Firebase development foundation
 
@@ -233,18 +234,140 @@ The automated rules tests use only the local Firestore Emulator and a demo
 project ID. From `app/`, run `npm run test:rules`. The regular application test
 suite remains `npm test`.
 
+## Persistent feedback (Phase 4A)
+
+Written feedback is stored at `clubs/{clubId}/feedback/{feedbackId}` by the
+trusted `submitFeedback` Cloud Function. Documents contain the club ID,
+meeting generation, eligible public participant reference, positive feedback,
+improvement suggestion, optional voluntary sender name, server timestamp, and
+`deliveryStatus: pending`. The optional sender name is never identity-verified.
+Attendees do not authenticate, and recipient email addresses are never copied
+into feedback documents.
+
+The public Firestore structure uses `meetingGeneration` separately from
+configuration `revision`. Ordinary setup and status changes preserve the
+generation. Reset advances the generation and clears the public participant
+configuration, while feedback documents remain in Firestore for future email
+delivery. A delayed or replayed submission that names an old generation is
+rejected.
+
+The browser posts only a strict allowlist: club ID, meeting generation,
+recipient ID, feedback text, optional sender name, and a retry request ID.
+The function independently validates the club and payload, verifies that the
+meeting is Active, resolves recipient eligibility against the current public
+meeting, and writes inside a Firestore transaction. The same request ID is
+idempotent across retries. Direct public Firestore reads and writes to feedback
+are denied by `firestore.rules`; the Admin SDK bypass is available only to the
+trusted server endpoint.
+
+The lightweight abuse controls are payload limits, strict fields, eligible
+recipient checks, distributed Firestore rate limiting, and duplicate-request
+handling. A new submission is limited to 60 accepted requests per 10-minute
+window per club and an IP-derived SHA-256 identifier. The identifier is not
+the raw IP and is stored only in short-lived rate-limit documents. Retrying the
+same valid request ID bypasses the rate counter and reuses the original
+transactional result. Separate submissions may still use separate secure request
+IDs.
+
+The 60-request limit leaves room for normal activity and shared Wi-Fi/public-IP
+use. It is not a promise of perfect anonymous abuse prevention, and it does not
+add attendee accounts or persistent attendee identities. Idempotency requests
+expire after 24 hours and rate-limit documents expire after 10 minutes.
+Configure Firestore TTL for `clubs/*/feedbackRequests/*/expiresAt` and
+`clubs/*/feedbackRateLimits/*/expiresAt` in Firebase Console before deployment.
+The TTL policy and field names must match; TTL does not delete feedback.
+
+Browser request IDs use `crypto.randomUUID()` or `crypto.getRandomValues()` and
+fail visibly if neither secure API is available. They remain stable for retries
+of the same open feedback form. Submissions reject invalid JSON, wrong content
+types, payloads above 16 KiB, unsupported fields, internal timestamp fields,
+and unexpected HTTP methods. Unexpected server failures return a generic public
+error while technical details remain in server logs.
+
+The function runs in `us-central1` with 256 MiB memory, a 10-second timeout,
+concurrency 80, minimum instances zero, and maximum instances five. The chosen
+region should remain consistent with the existing Firestore database region,
+which is a Firebase Console setting and is not guessed by this repository.
+Minimum zero avoids idle billing; maximum five bounds isolated meeting cost.
+
+CORS is restricted to configured approved origins, GitHub Pages
+`https://renedeposada.github.io`, localhost/loopback development URLs, and
+HTTPS GitHub Codespaces domains. Set the comma-separated
+`APPROVED_FEEDBACK_ORIGINS` function environment variable for additional
+approved production domains. CORS remains an access-control convenience rather
+than authentication or abuse prevention.
+
+Firebase App Check is not enabled or enforced in this repository. It should be
+evaluated separately after the frontend provider, supported platforms, and
+trusted function verification are configured. Enforcement should not be enabled
+before emulator and browser testing; the remaining anonymous abuse risk should
+be documented and accepted or mitigated through App Check at deployment.
+
+Finish Meeting closes submissions and preserves feedback. Reset does not delete
+feedback or idempotency/rate records; TTL cleanup applies only to temporary
+control records. Feedback becomes eligible for cleanup only after a later
+delivery phase confirms actual delivery; there is no permanent feedback archive
+or history UI.
+
+### Local Functions emulator
+
+From `app/functions/`, install dependencies and start the local emulators from
+the repository root:
+
+```bash
+npm install
+cd ../..
+firebase emulators:start --project tm-meeting-companion-dev
+```
+
+On localhost, the browser `feedbackEndpoint` points to
+`http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback`.
+The static app can continue to run on port 8000 while the Functions emulator
+handles submissions.
+
+### Deployment requires explicit approval
+
+Cloud Functions commonly require the Firebase Blaze billing plan. This
+implementation does not enable billing, deploy services, or alter the live
+Firebase project. Before deployment, a project owner should review costs and
+run emulator tests, then manually deploy:
+
+```bash
+firebase deploy --only functions:submitFeedback,firestore:rules --project tm-meeting-companion-dev
+```
+
+Only after this is done can the browser receive a deployed endpoint. Set
+`window.firebaseServices.feedbackEndpoint` to the deployed HTTPS URL in the
+frontend bootstrap or configure it explicitly in the deployment environment.
+Do not place Admin SDK credentials or service-account keys in GitHub Pages
+JavaScript.
+
+Before deployment, configure Firestore TTL in Firebase Console for:
+
+- `clubs/{clubId}/feedbackRequests/{requestId}.expiresAt`
+- `clubs/{clubId}/feedbackRateLimits/{rateLimitId}.expiresAt`
+
+If a future production origin is needed, set the
+`APPROVED_FEEDBACK_ORIGINS` function environment variable as a comma-separated
+origin allowlist. Configure App Check separately if it is selected for
+deployment; do not enable enforcement before the frontend provider is ready.
+
 ## Project structure
 
 ```text
 index.html                     # Entry point
 app/
   package.json                 # Local server scripts
+  functions/
+    package.json               # Firebase Admin/Functions dependencies
+    index.js                   # Trusted feedback submission endpoint
   public/
     styles.css                 # Styling
     firebase.js                # Firebase app, Auth, and Firestore initialization
     adminAuth.js               # Google sign-in and club-scoped Admin authorization
     memberService.js           # Authorized, club-scoped Firestore member operations
     meetingService.js          # Public-safe current meeting and Admin writes
+    feedbackService.js         # Trusted persistent feedback submission client
     data.js                    # Synthetic in-memory meeting demo; no member directory
     state.js                   # In-memory application state
     router.js                  # Hash-based navigation

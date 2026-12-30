@@ -10,6 +10,7 @@ const MEETING_FIELDS = [
   'evaluators',
   'tableTopicsParticipants',
   'revision',
+  'meetingGeneration',
   'updatedAt',
 ];
 const PARTICIPANT_FIELDS = [
@@ -192,15 +193,23 @@ function normalizeReferenceList(values, maximum, role, allowGuests = false) {
 }
 
 function parseMeetingReferences(value) {
-  if (!requireRecordFields(value, MEETING_FIELDS)
+  if (!value
+      || typeof value !== 'object'
+      || Array.isArray(value)
+      || !MEETING_FIELDS.every((field) => field === 'meetingGeneration' || Object.hasOwn(value, field))
+      || Object.keys(value).some((field) => !MEETING_FIELDS.includes(field))
       || !Number.isSafeInteger(value.revision)
       || value.revision < 1
+      || (Object.hasOwn(value, 'meetingGeneration')
+        && (!Number.isSafeInteger(value.meetingGeneration)
+          || value.meetingGeneration < 1))
       || !(value.updatedAt instanceof Date || typeof value.updatedAt?.toDate === 'function')
       || !MEETING_STATUSES.has(value.status)) {
     throw meetingError('invalid-meeting', 'The current meeting configuration is invalid.');
   }
   return {
     revision: value.revision,
+    meetingGeneration: value.meetingGeneration || 1,
     references: {
       preparedSpeakers: normalizeReferenceList(value.preparedSpeakers, 3, 'Prepared Speaker'),
       toastmaster: value.toastmaster === null
@@ -405,7 +414,7 @@ class MeetingService {
 
   async hydrateSnapshot(snapshot) {
     if (!snapshot.exists) {
-      return { meeting: emptyMeetingConfiguration(), revision: 0, exists: false };
+      return { meeting: emptyMeetingConfiguration(), revision: 0, meetingGeneration: 0, exists: false };
     }
     const parent = this.snapshotValue(snapshot);
     const references = parseMeetingReferences(parent);
@@ -422,6 +431,7 @@ class MeetingService {
     return {
       meeting: hydrateMeeting(references, documents),
       revision: references.revision,
+      meetingGeneration: references.meetingGeneration,
       exists: true,
     };
   }
@@ -503,6 +513,7 @@ class MeetingService {
               tableTopicsParticipants: [],
             },
             revision: 0,
+            meetingGeneration: 0,
             status: 'ready',
             exists: false,
           };
@@ -519,6 +530,18 @@ class MeetingService {
         }
 
         const revision = current.revision + 1;
+        const isReset = nextMeeting.status === 'ready'
+          && nextMeeting.preparedSpeakers.length === 0
+          && !nextMeeting.toastmaster
+          && !nextMeeting.topicsmaster
+          && !nextMeeting.generalEvaluator
+          && nextMeeting.evaluators.length === 0
+          && nextMeeting.tableTopicsParticipants.length === 0
+          && current.exists
+          && current.status !== 'ready';
+        const meetingGeneration = isReset
+          ? (current.meetingGeneration || 0) + 1
+          : (current.meetingGeneration || 1);
         const serialized = serializeMeeting(nextMeeting, revision);
         const nextReferences = allReferences(serialized.data);
         const previousReferences = allReferences(current.references);
@@ -544,6 +567,7 @@ class MeetingService {
 
         const document = {
           ...serialized.data,
+          meetingGeneration,
           updatedAt: this.serverTimestamp(),
         };
         if (current.exists) {
@@ -551,7 +575,12 @@ class MeetingService {
         } else {
           transaction.set(reference, document);
         }
-        return { meeting: nextMeeting, revision, exists: true };
+        return {
+          meeting: nextMeeting,
+          revision,
+          meetingGeneration,
+          exists: true,
+        };
       });
     } catch (error) {
       throw this.userFacingError(error, 'write');

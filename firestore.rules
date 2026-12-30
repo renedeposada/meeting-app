@@ -139,9 +139,13 @@ service cloud.firestore {
       return data.keys().hasOnly([
           "status", "preparedSpeakers", "toastmaster", "topicsmaster",
           "generalEvaluator", "evaluators", "tableTopicsParticipants",
+          "revision", "meetingGeneration", "updatedAt"
+        ])
+        && data.keys().hasAll([
+          "status", "preparedSpeakers", "toastmaster", "topicsmaster",
+          "generalEvaluator", "evaluators", "tableTopicsParticipants",
           "revision", "updatedAt"
         ])
-        && data.keys().size() == 9
         && data.status in ["ready", "active", "finished"]
         && hasValidParticipantRefs(data.preparedSpeakers, 3)
         && (data.toastmaster == null || hasValidParticipantRef(data.toastmaster))
@@ -151,7 +155,19 @@ service cloud.firestore {
         && hasValidParticipantRefs(data.tableTopicsParticipants, 10)
         && data.revision is int
         && data.revision > 0
+        && (!data.keys().hasAny(["meetingGeneration"])
+          || (data.meetingGeneration is int && data.meetingGeneration > 0))
         && data.updatedAt is timestamp;
+    }
+
+    function isEmptyReadyMeeting(data) {
+      return data.status == "ready"
+        && data.preparedSpeakers.size() == 0
+        && data.toastmaster == null
+        && data.topicsmaster == null
+        && data.generalEvaluator == null
+        && data.evaluators.size() == 0
+        && data.tableTopicsParticipants.size() == 0;
     }
 
     function currentMeetingPath(clubId) {
@@ -252,11 +268,35 @@ service cloud.firestore {
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
         && request.resource.data.revision == 1
+        && request.resource.data.meetingGeneration == 1
         && request.resource.data.updatedAt == request.time;
       allow update: if meetingId == "current"
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1
+        && (
+          (
+            resource.data.keys().hasAny(["meetingGeneration"])
+            && request.resource.data.meetingGeneration == resource.data.meetingGeneration
+          )
+          || (
+            !resource.data.keys().hasAny(["meetingGeneration"])
+            && request.resource.data.meetingGeneration == 1
+          )
+          || (
+            isEmptyReadyMeeting(request.resource.data)
+            && (
+              (
+                resource.data.keys().hasAny(["meetingGeneration"])
+                && request.resource.data.meetingGeneration == resource.data.meetingGeneration + 1
+              )
+              || (
+                !resource.data.keys().hasAny(["meetingGeneration"])
+                && request.resource.data.meetingGeneration == 2
+              )
+            )
+          )
+        )
         && request.resource.data.updatedAt == request.time;
       allow delete: if false;
     }
@@ -290,6 +330,14 @@ service cloud.firestore {
           getAfter(currentMeetingPath(clubId)).data,
           participantDocumentId
         );
+    }
+
+    match /clubs/{clubId}/feedback/{feedbackId} {
+      allow read, write: if false;
+    }
+
+    match /clubs/{clubId}/feedbackRequests/{requestId} {
+      allow read, write: if false;
     }
 
     match /{document=**} {

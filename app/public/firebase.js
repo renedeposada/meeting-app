@@ -22,6 +22,12 @@
 
   window.firebaseServices = services;
   services.clubId = services.clubId || 'doral';
+  if (!services.feedbackEndpoint) {
+    const isLocalhost = ['localhost', '127.0.0.1'].includes(window.location?.hostname);
+    services.feedbackEndpoint = isLocalhost
+      ? `http://127.0.0.1:5001/${firebaseConfig.projectId}/us-central1/submitFeedback`
+      : null;
+  }
 
   if (services.status.app && services.status.authentication && services.status.firestore) {
     console.info(`[Firebase] Services are already initialized for ${services.projectId}.`);
