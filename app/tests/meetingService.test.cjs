@@ -153,6 +153,7 @@ function storedMeeting(overrides = {}) {
     evaluators: ['participant_evaluator_member_member-evaluator-1'],
     tableTopicsParticipants: ['participant_table_topics_speaker_guest_guest-local-1'],
     revision: 1,
+    meetingGeneration: 1,
     updatedAt: { toDate: () => new Date() },
     ...overrides,
   };
@@ -246,6 +247,7 @@ test('meeting writes use an explicit public allowlist and namespace participant 
   assert.deepEqual(Object.keys(document).sort(), [
     'evaluators',
     'generalEvaluator',
+    'meetingGeneration',
     'preparedSpeakers',
     'revision',
     'status',
@@ -430,6 +432,7 @@ test('status updates and reset increment the revision and preserve the private m
   assert.ok(participantDocuments.every((document) => document.meetingRevision === 2));
   assert.equal(reset.meeting.status, 'ready');
   assert.equal(reset.revision, 3);
+  assert.equal(reset.meetingGeneration, 2);
   assert.equal(reset.meeting.preparedSpeakers.length, 0);
   assert.equal(harness.documents.has(
     'clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_member-speaker-1'

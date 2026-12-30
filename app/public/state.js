@@ -6,6 +6,7 @@ class AppState {
     this.meetingSyncStatus = 'loaded';
     this.meetingSyncMessage = '';
     this.meetingRevision = 0;
+    this.meetingGeneration = 0;
     this.meetingExists = true;
     this.feedback = [];
     this.votes = [];
@@ -29,6 +30,7 @@ class AppState {
         tableTopicsParticipants: [],
       };
       this.meetingRevision = 0;
+      this.meetingGeneration = 0;
       this.meetingExists = false;
     }
   }
@@ -44,6 +46,7 @@ class AppState {
       tableTopicsParticipants: snapshot.meeting.tableTopicsParticipants,
     });
     this.meetingRevision = snapshot.revision;
+    this.meetingGeneration = snapshot.meetingGeneration || 0;
     this.meetingExists = snapshot.exists;
     this.meetingSyncStatus = 'loaded';
     this.meetingSyncMessage = '';

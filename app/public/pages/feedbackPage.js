@@ -32,13 +32,13 @@ function renderFeedbackPage() {
             <!-- What worked well -->
             <div class="form-group">
               <label for="wellWorked">What worked well?</label>
-              <textarea id="wellWorked" name="wellWorked" placeholder="Share what you appreciated..." required></textarea>
+              <textarea id="wellWorked" name="wellWorked" placeholder="Share what you appreciated..." maxlength="2000"></textarea>
             </div>
 
             <!-- What could help improve -->
             <div class="form-group">
               <label for="improve">What could help improve?</label>
-              <textarea id="improve" name="improve" placeholder="Share constructive suggestions..." required></textarea>
+              <textarea id="improve" name="improve" placeholder="Share constructive suggestions..." maxlength="2000"></textarea>
             </div>
 
             <!-- Attribution -->
@@ -74,17 +74,63 @@ function attachFeedbackEvents() {
     document.getElementById('nameField').style.display = includeName.checked ? 'block' : 'none';
     senderName.required = includeName.checked;
   });
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
       router.navigateTo('home');
       return;
     }
-    state.submitFeedback(router.pageParams.recipientId,
-      document.getElementById('wellWorked').value,
-      document.getElementById('improve').value,
-      includeName.checked ? senderName.value : null);
-    window.location.hash = 'feedback-confirmation';
+    const submitButton = form.querySelector('button[type="submit"]');
+    const positive = document.getElementById('wellWorked').value;
+    const improvement = document.getElementById('improvement')?.value
+      || document.getElementById('improve')?.value
+      || '';
+    if (submitButton) {
+      submitButton.disabled = true;
+      submitButton.textContent = 'Submitting...';
+    }
+    let message = document.getElementById('feedbackSubmitMessage');
+    if (!message && typeof document.createElement === 'function') {
+      message = document.createElement('p');
+      message.id = 'feedbackSubmitMessage';
+      form.appendChild(message);
+    }
+    if (message) message.textContent = '';
+    try {
+      const text = feedbackService.validateText(
+        positive,
+        improvement,
+        includeName.checked ? senderName.value : null,
+        includeName.checked
+      );
+      const requestId = feedbackService.createRequestId();
+      await feedbackService.submit({
+        clubId: window.firebaseServices.clubId,
+        meetingGeneration: state.meetingGeneration,
+        recipientId: router.pageParams.recipientId,
+        positive: text.positive,
+        improvement: text.improvement,
+        senderName: text.senderName,
+        requestId,
+      });
+      state.submitFeedback(
+        router.pageParams.recipientId,
+        text.positive,
+        text.improvement,
+        text.senderName
+      );
+      window.location.hash = 'feedback-confirmation';
+    } catch (error) {
+      if (submitButton) {
+        submitButton.disabled = false;
+        submitButton.textContent = 'Send Feedback';
+      }
+      if (message) {
+        message.className = 'text-error';
+        message.setAttribute('role', 'alert');
+        message.textContent = error.message || 'Feedback was not submitted. Your text was preserved. Please retry.';
+      }
+    }
   });
 }
 

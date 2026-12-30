@@ -411,7 +411,7 @@ function attachAdminEventListeners() {
       await performMeetingAction('start');
     } else if (action === 'finish' && confirm('Finish this meeting? Feedback and voting will close.')) {
       await performMeetingAction('finish');
-    } else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, feedback, votes, and results will be cleared.')) {
+    }     else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, votes, and results will be cleared. Previously submitted feedback is preserved for future delivery.')) {
       await performMeetingAction('reset');
     } else if (action === 'retry-meeting') {
       if (state.meetingSyncStatus === 'error') {

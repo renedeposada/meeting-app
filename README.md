@@ -59,9 +59,10 @@ Enter each guest on a separate line. Reset clears the persisted meeting
 configuration and this browser session's feedback and votes.
 
 The current meeting configuration is shared through Firestore and survives
-refreshes. Feedback, votes, and their results remain local to the browser
-session and are not shared between visitors. Consolidated feedback email
-delivery is not implemented.
+refreshes. Persistent written feedback is implemented through a trusted
+Firebase Cloud Functions endpoint; live deployment remains separate from this
+repository's GitHub Pages frontend. Votes and results remain local to the
+browser session. Consolidated feedback email delivery is not implemented.
 
 ## Firebase development foundation
 
@@ -233,18 +234,89 @@ The automated rules tests use only the local Firestore Emulator and a demo
 project ID. From `app/`, run `npm run test:rules`. The regular application test
 suite remains `npm test`.
 
+## Persistent feedback (Phase 4A)
+
+Written feedback is stored at `clubs/{clubId}/feedback/{feedbackId}` by the
+trusted `submitFeedback` Cloud Function. Documents contain the club ID,
+meeting generation, eligible public participant reference, positive feedback,
+improvement suggestion, optional voluntary sender name, server timestamp, and
+`deliveryStatus: pending`. The optional sender name is never identity-verified.
+Attendees do not authenticate, and recipient email addresses are never copied
+into feedback documents.
+
+The public Firestore structure uses `meetingGeneration` separately from
+configuration `revision`. Ordinary setup and status changes preserve the
+generation. Reset advances the generation and clears the public participant
+configuration, while feedback documents remain in Firestore for future email
+delivery. A delayed or replayed submission that names an old generation is
+rejected.
+
+The browser posts only a strict allowlist: club ID, meeting generation,
+recipient ID, feedback text, optional sender name, and a retry request ID.
+The function independently validates the club and payload, verifies that the
+meeting is Active, resolves recipient eligibility against the current public
+meeting, and writes inside a Firestore transaction. The same request ID is
+idempotent across retries. Direct public Firestore reads and writes to feedback
+are denied by `firestore.rules`; the Admin SDK bypass is available only to the
+trusted server endpoint.
+
+The lightweight abuse controls are payload limits, strict fields, eligible
+recipient checks, per-IP rate limiting, and duplicate-request handling.
+Anonymous submissions do not provide perfect abuse protection and add no
+attendee accounts or persistent attendee identities. Finish Meeting closes
+submissions and preserves feedback. Reset does not delete feedback. Feedback
+becomes eligible for cleanup only after a later delivery phase confirms actual
+delivery; there is no permanent feedback archive or history UI.
+
+### Local Functions emulator
+
+From `app/functions/`, install dependencies and start the local emulators from
+the repository root:
+
+```bash
+npm install
+cd ../..
+firebase emulators:start --project tm-meeting-companion-dev
+```
+
+On localhost, the browser `feedbackEndpoint` points to
+`http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback`.
+The static app can continue to run on port 8000 while the Functions emulator
+handles submissions.
+
+### Deployment requires explicit approval
+
+Cloud Functions commonly require the Firebase Blaze billing plan. This
+implementation does not enable billing, deploy services, or alter the live
+Firebase project. Before deployment, a project owner should review costs and
+run emulator tests, then manually deploy:
+
+```bash
+firebase deploy --only functions:submitFeedback,firestore:rules --project tm-meeting-companion-dev
+```
+
+Only after this is done can the browser receive a deployed endpoint. Set
+`window.firebaseServices.feedbackEndpoint` to the deployed HTTPS URL in the
+frontend bootstrap or configure it explicitly in the deployment environment.
+Do not place Admin SDK credentials or service-account keys in GitHub Pages
+JavaScript.
+
 ## Project structure
 
 ```text
 index.html                     # Entry point
 app/
   package.json                 # Local server scripts
+  functions/
+    package.json               # Firebase Admin/Functions dependencies
+    index.js                   # Trusted feedback submission endpoint
   public/
     styles.css                 # Styling
     firebase.js                # Firebase app, Auth, and Firestore initialization
     adminAuth.js               # Google sign-in and club-scoped Admin authorization
     memberService.js           # Authorized, club-scoped Firestore member operations
     meetingService.js          # Public-safe current meeting and Admin writes
+    feedbackService.js         # Trusted persistent feedback submission client
     data.js                    # Synthetic in-memory meeting demo; no member directory
     state.js                   # In-memory application state
     router.js                  # Hash-based navigation

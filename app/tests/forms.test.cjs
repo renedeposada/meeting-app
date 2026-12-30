@@ -29,9 +29,9 @@ function loadPage(file, elements, extra = {}) {
   return context;
 }
 
-test('feedback form attaches handlers, records named feedback, and navigates', () => {
+test('feedback form attaches handlers, records named feedback, and navigates', async () => {
   const elements = {
-    feedbackForm: element(),
+    feedbackForm: element({ querySelector: () => element({ disabled: false, textContent: '' }) }),
     includeName: element({ checked: true }),
     nameField: element({ style: {} }),
     senderName: element({ value: 'Guest', required: false }),
@@ -44,14 +44,29 @@ test('feedback form attaches handlers, records named feedback, and navigates', (
     state: {
       meeting: { status: 'active' },
       meetingSyncStatus: 'loaded',
+      meetingGeneration: 4,
       submitFeedback: (...args) => { submitted = args; },
+    },
+    window: {
+      location: { hash: '' },
+      firebaseServices: { clubId: 'doral' },
+      crypto: { randomUUID: () => '12345678-1234-1234-1234-123456789012' },
+    },
+    feedbackService: {
+      validateText: (positive, improvement, senderName, includeName) => ({
+        positive,
+        improvement,
+        senderName: includeName ? senderName : null,
+      }),
+      createRequestId: () => '12345678-1234-1234-1234-123456789012',
+      submit: async () => ({ success: true, feedbackId: 'feedback-test' }),
     },
   });
   context.attachFeedbackEvents();
   elements.includeName.dispatch('change');
   assert.equal(elements.nameField.style.display, 'block');
   assert.equal(elements.senderName.required, true);
-  elements.feedbackForm.dispatch('submit');
+  await elements.feedbackForm.dispatch('submit');
   assert.deepEqual(submitted, ['member-1', 'Clear', 'Slower', 'Guest']);
   assert.equal(context.window.location.hash, 'feedback-confirmation');
 });

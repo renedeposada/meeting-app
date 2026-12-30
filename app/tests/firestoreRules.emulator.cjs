@@ -89,6 +89,7 @@ function publicMeeting(overrides = {}) {
     evaluators: ['participant_evaluator_member_test-evaluator'],
     tableTopicsParticipants: ['participant_table_topics_speaker_guest_test-guest'],
     revision: 1,
+    meetingGeneration: 1,
     updatedAt: serverTimestamp(),
     ...overrides,
   };
@@ -176,6 +177,29 @@ test('club Admin authorization does not grant access to another club', async () 
     doc(firestore, 'clubs/another-club/members/blocked'),
     validMember()
   ));
+});
+
+test('public attendees and Admin clients cannot read or write private feedback', async () => {
+  const unauthenticated = testEnvironment.unauthenticatedContext().firestore();
+  const admin = testEnvironment.authenticatedContext('active-admin').firestore();
+  const feedback = {
+    clubId: 'doral',
+    meetingGeneration: 1,
+    recipientId: 'participant_prepared_speaker_member_test-speaker',
+    positive: 'Clear',
+    improvement: 'Slow down',
+    senderName: null,
+    createdAt: serverTimestamp(),
+    deliveryStatus: 'pending',
+  };
+  for (const firestore of [unauthenticated, admin]) {
+    await assertFails(getDoc(doc(firestore, 'clubs/doral/feedback/feedback-test')));
+    await assertFails(getDocs(collection(firestore, 'clubs/doral/feedback')));
+    await assertFails(setDoc(
+      doc(firestore, 'clubs/doral/feedback/feedback-test'),
+      feedback
+    ));
+  }
 });
 
 test('rules reject invalid fields, types, timestamps, and member deletion', async () => {
@@ -293,6 +317,7 @@ test('public attendees can read only the current public meeting, never private m
   assert.deepEqual(Object.keys(snapshot.data()).sort(), [
     'evaluators',
     'generalEvaluator',
+    'meetingGeneration',
     'preparedSpeakers',
     'revision',
     'status',
@@ -323,6 +348,7 @@ test('authorized Admin can update status and reset the current meeting', async (
   activeUpdate.update(reference, {
     status: 'active',
     revision: 2,
+    meetingGeneration: 1,
     updatedAt: serverTimestamp(),
   });
   defaultPublicParticipants().forEach(({ referenceId, data }) => {
@@ -360,6 +386,8 @@ test('authorized Admin can update status and reset the current meeting', async (
     evaluators: [],
     tableTopicsParticipants: [],
     revision: 3,
+    meetingGeneration: 2,
+    meetingGeneration: 2,
   });
   const batch = writeBatch(firestore);
   batch.update(reference, {
