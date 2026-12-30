@@ -261,12 +261,53 @@ are denied by `firestore.rules`; the Admin SDK bypass is available only to the
 trusted server endpoint.
 
 The lightweight abuse controls are payload limits, strict fields, eligible
-recipient checks, per-IP rate limiting, and duplicate-request handling.
-Anonymous submissions do not provide perfect abuse protection and add no
-attendee accounts or persistent attendee identities. Finish Meeting closes
-submissions and preserves feedback. Reset does not delete feedback. Feedback
-becomes eligible for cleanup only after a later delivery phase confirms actual
-delivery; there is no permanent feedback archive or history UI.
+recipient checks, distributed Firestore rate limiting, and duplicate-request
+handling. A new submission is limited to 60 accepted requests per 10-minute
+window per club and an IP-derived SHA-256 identifier. The identifier is not
+the raw IP and is stored only in short-lived rate-limit documents. Retrying the
+same valid request ID bypasses the rate counter and reuses the original
+transactional result. Separate submissions may still use separate secure request
+IDs.
+
+The 60-request limit leaves room for normal activity and shared Wi-Fi/public-IP
+use. It is not a promise of perfect anonymous abuse prevention, and it does not
+add attendee accounts or persistent attendee identities. Idempotency requests
+expire after 24 hours and rate-limit documents expire after 10 minutes.
+Configure Firestore TTL for `clubs/*/feedbackRequests/*/expiresAt` and
+`clubs/*/feedbackRateLimits/*/expiresAt` in Firebase Console before deployment.
+The TTL policy and field names must match; TTL does not delete feedback.
+
+Browser request IDs use `crypto.randomUUID()` or `crypto.getRandomValues()` and
+fail visibly if neither secure API is available. They remain stable for retries
+of the same open feedback form. Submissions reject invalid JSON, wrong content
+types, payloads above 16 KiB, unsupported fields, internal timestamp fields,
+and unexpected HTTP methods. Unexpected server failures return a generic public
+error while technical details remain in server logs.
+
+The function runs in `us-central1` with 256 MiB memory, a 10-second timeout,
+concurrency 80, minimum instances zero, and maximum instances five. The chosen
+region should remain consistent with the existing Firestore database region,
+which is a Firebase Console setting and is not guessed by this repository.
+Minimum zero avoids idle billing; maximum five bounds isolated meeting cost.
+
+CORS is restricted to configured approved origins, GitHub Pages
+`https://renedeposada.github.io`, localhost/loopback development URLs, and
+HTTPS GitHub Codespaces domains. Set the comma-separated
+`APPROVED_FEEDBACK_ORIGINS` function environment variable for additional
+approved production domains. CORS remains an access-control convenience rather
+than authentication or abuse prevention.
+
+Firebase App Check is not enabled or enforced in this repository. It should be
+evaluated separately after the frontend provider, supported platforms, and
+trusted function verification are configured. Enforcement should not be enabled
+before emulator and browser testing; the remaining anonymous abuse risk should
+be documented and accepted or mitigated through App Check at deployment.
+
+Finish Meeting closes submissions and preserves feedback. Reset does not delete
+feedback or idempotency/rate records; TTL cleanup applies only to temporary
+control records. Feedback becomes eligible for cleanup only after a later
+delivery phase confirms actual delivery; there is no permanent feedback archive
+or history UI.
 
 ### Local Functions emulator
 
@@ -300,6 +341,16 @@ Only after this is done can the browser receive a deployed endpoint. Set
 frontend bootstrap or configure it explicitly in the deployment environment.
 Do not place Admin SDK credentials or service-account keys in GitHub Pages
 JavaScript.
+
+Before deployment, configure Firestore TTL in Firebase Console for:
+
+- `clubs/{clubId}/feedbackRequests/{requestId}.expiresAt`
+- `clubs/{clubId}/feedbackRateLimits/{rateLimitId}.expiresAt`
+
+If a future production origin is needed, set the
+`APPROVED_FEEDBACK_ORIGINS` function environment variable as a comma-separated
+origin allowlist. Configure App Check separately if it is selected for
+deployment; do not enable enforcement before the frontend provider is ready.
 
 ## Project structure
 

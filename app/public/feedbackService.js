@@ -12,10 +12,20 @@ class FeedbackService {
   }
 
   createRequestId() {
-    if (window.crypto?.randomUUID) return window.crypto.randomUUID();
-    const bytes = new Uint32Array(4);
-    window.crypto?.getRandomValues?.(bytes);
-    return Array.from(bytes, (value) => value.toString(16).padStart(8, '0')).join('');
+    const cryptoApi = window.crypto;
+    if (cryptoApi && typeof cryptoApi.randomUUID === 'function') {
+      return cryptoApi.randomUUID();
+    }
+    if (cryptoApi && typeof cryptoApi.getRandomValues === 'function') {
+      const bytes = new Uint8Array(16);
+      cryptoApi.getRandomValues(bytes);
+      const requestId = Array.from(bytes, (value) => value.toString(16).padStart(2, '0')).join('');
+      if (/^[A-Za-z0-9_-]{16,128}$/.test(requestId)) return requestId;
+    }
+    throw new FeedbackServiceError(
+      'secure-random-unavailable',
+      'Secure retry protection is unavailable in this browser. Your text was preserved. Please use an up-to-date browser and retry.'
+    );
   }
 
   validateText(positive, improvement, senderName, includeName) {

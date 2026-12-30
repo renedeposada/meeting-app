@@ -68,6 +68,7 @@ function renderFeedbackPage() {
 function attachFeedbackEvents() {
   const form = document.getElementById('feedbackForm');
   if (!form) return;
+  let requestId = null;
   const includeName = document.getElementById('includeName');
   const senderName = document.getElementById('senderName');
   includeName.addEventListener('change', () => {
@@ -103,7 +104,7 @@ function attachFeedbackEvents() {
         includeName.checked ? senderName.value : null,
         includeName.checked
       );
-      const requestId = feedbackService.createRequestId();
+      requestId = requestId || feedbackService.createRequestId();
       await feedbackService.submit({
         clubId: window.firebaseServices.clubId,
         meetingGeneration: state.meetingGeneration,
