@@ -17,6 +17,31 @@ Live site: <https://renedeposada.github.io/meeting-app/>
 | [AGENTS.md](AGENTS.md) | Feature status, architecture and rules for changes |
 | [PRD](planning/TM-meeting-PRD.md) and [wireframes](planning/TM-meeting-wireframes.md) | The intended product; not everything in them is built |
 
+## First-time setup
+
+> **Already had a copy of this repository?** Run these commands once after pulling.
+> The functions' libraries no longer come with the repository.
+
+You need Node.js (production uses version 22) and Java, which runs the local database.
+From `app/`:
+
+```bash
+npm ci --prefix functions
+```
+
+```bash
+npm ci
+```
+
+The first installs the functions' libraries; the second installs the Firebase CLI and
+the test tools. Then start the app with invented data, away from the real project:
+
+```bash
+npm run emulators
+```
+
+See [Test the whole app locally](#test-the-whole-app-locally) for how to use it.
+
 ## Run locally
 
 You need Python 3. From the repository root:
@@ -80,12 +105,10 @@ in Firebase Authentication.
 
 ## Tests
 
-You need Node.js, and Java for the rules tests. From `app/`:
+Do the [first-time setup](#first-time-setup), then from `app/`:
 
 | Command | What it does |
 |---|---|
-| `npm ci --prefix functions` | Installs the functions' libraries; needed once, before `npm test` |
-| `npm ci` | Installs the Firebase CLI and test tools; needed once, before the rules tests |
 | `npm test` | Unit tests, plus the `MAP.md`, `SCREEN.md` and `AGENTS.md` checks |
 | `npm run test:rules` | Tests `firestore.rules` in a local emulator |
 
@@ -94,7 +117,7 @@ repository.
 
 ### Test the whole app locally
 
-Do both installs above first. From `app/`:
+Do the [first-time setup](#first-time-setup), then from `app/`:
 
 ```bash
 npm run emulators
@@ -112,7 +135,7 @@ reaches the cloud project. A yellow bar confirms that you are in local test mode
 - **Stop:** press Ctrl+C. Everything is erased, and the next start is clean.
 
 You need internet for the first start, to load the page and to sign in, because some
-libraries are downloaded. Production uses Node.js 22; other versions show a warning.
+libraries are downloaded. Node.js versions other than 22 show a warning.
 The real Google sign-in window and the cloud project's settings can't be tested here.
 
 `npm run test:rules` can't run at the same time, because it uses the same port.
