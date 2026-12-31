@@ -26,7 +26,7 @@ planning/            Intended product, not what is built
 | [index.html](index.html) | Entry point; loads the scripts in dependency order |
 | [app.js](app/public/app.js) | Starts the app, draws the current screen and listens to the meeting |
 | [router.js](app/public/router.js) | Chooses the screen from the URL hash |
-| [state.js](app/public/state.js) | In-memory state; also counts votes and finds winners |
+| [state.js](app/public/state.js) | In-memory state, and what this browser already sent; also counts votes and finds winners |
 | [data.js](app/public/data.js) | Sample meeting and the three awards; edit it to change the sample data |
 | [styles.css](app/public/styles.css) | Styling |
 

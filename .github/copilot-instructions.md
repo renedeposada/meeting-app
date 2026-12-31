@@ -36,8 +36,8 @@ When documents disagree, trust the code, then this file, then `README.md`.
 | Meeting setup and Ready -> Active -> Finished -> Reset | Built, live through Firestore |
 | Sending feedback | Built, through the `submitFeedback` function |
 | Voting and results | Built, through the `submitVote` function; winners are saved when voting closes |
-| Admin view of feedback | **Partial:** shows only the current browser session |
-| Feedback emails | Not built; feedback stays `deliveryStatus: "pending"` |
+| Admin view of feedback | Not built; the app can't read saved feedback |
+| Feedback emails | Not built; feedback stays `deliveryStatus: "pending"`. **Pending decision:** which email service to use |
 | More than one club | Data is separated by club, but `clubId` is fixed to `doral` |
 | Full local test mode | Built: `npm run emulators`, with sample data |
 
@@ -75,7 +75,8 @@ Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under 
 - `meetingGeneration` goes up on reset and rejects feedback for an old meeting.
 - `votingClosed` stops votes while feedback continues; finishing also closes voting.
 - `bestSpeaker`, `bestEvaluator` and `bestTableTopics` in the meeting are `null`
-  until voting closes, then a list of winners (several for a tie).
+  until voting closes, then a list with the winner, empty without votes. With a tie,
+  they stay `null` until the admin chooses.
 - A participant document ID is person + role; `participantId` is the person.
 
 ## Rules for changes
@@ -100,7 +101,7 @@ Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under 
 
 **Scope:** no attendee accounts, agendas, timers, AI feedback or club sign-up
 unless asked. Voting has exactly three awards: Best Speaker, Best Evaluator and
-Best Table Topics Speaker. Show ties; don't break them.
+Best Table Topics Speaker. The admin breaks ties; the app never picks for them.
 
 ## Commands
 

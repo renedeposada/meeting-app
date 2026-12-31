@@ -45,6 +45,24 @@ test('closed voting hides the vote links and form but keeps feedback open', () =
   assert.doesNotMatch(app.renderVotingPage(), /id="votingForm"/);
 });
 
+test('attendees see the winners, without counts, once they are saved', () => {
+  const app = appContext();
+  vm.runInContext("state.meeting.status = 'active'; state.meeting.bestSpeaker = null", app);
+  assert.doesNotMatch(app.renderAttendeePage(), /Winners/);
+  vm.runInContext('state.meeting.votingClosed = true', app);
+  assert.match(app.renderAttendeePage(), /winners will appear here soon/);
+  assert.doesNotMatch(app.renderAttendeePage(), /Best Speaker/);
+  vm.runInContext(`Object.assign(state.meeting, {
+    bestSpeaker: ['member:demo-speaker-2'], bestEvaluator: [], tableTopicsParticipants: [], bestTableTopics: [],
+  })`, app);
+  for (const status of ['active', 'finished']) {
+    vm.runInContext(`state.meeting.status = '${status}'`, app);
+    const page = app.renderAttendeePage();
+    assert.match(page, /Best Speaker<[\s\S]*Sample Speaker Two[\s\S]*Best Evaluator<[\s\S]*No votes/);
+    assert.doesNotMatch(page, /Sample Speaker One|Table Topics/);
+  }
+});
+
 test('older links to one person or award open the combined screens', () => {
   const app = vm.createContext({ window: { addEventListener() {} } });
   vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/router.js'), 'utf8'), app);

@@ -5,17 +5,20 @@ function renderVotingPage() {
     return renderAttendeePage();
   }
   const { choices, saved, errors, sending, message, failed } = state.voteDraft;
-  const awards = state.getVotingCategories().map((category) => `
+  // An award nobody can win in this meeting is not shown.
+  const awards = state.getVotingCategories().filter(({ candidates }) => candidates.length > 0).map((category) => `
     <fieldset class="card vote-award">
       <legend>${escapeHtml(category.name)}</legend>
-      ${category.candidates.length === 0 ? '<p class="text-muted">No candidates yet</p>' : category.candidates.map((candidate) => `
+      ${category.candidates.map((candidate) => `
         <label class="radio-option">
           <input type="radio" name="${category.id}" value="${escapeHtml(candidate.participantId)}" ${choices[category.id] === candidate.participantId ? 'checked' : ''}>
           ${escapeHtml(candidate.name)}
         </label>
       `).join('')}
       <p id="status-${category.id}" class="item-status">${renderItemStatus(
-        choices[category.id] && choices[category.id] === saved[category.id] && 'Vote saved',
+        choices[category.id] === saved[category.id]
+          && category.candidates.some(({ participantId }) => participantId === saved[category.id])
+          && 'Vote saved',
         errors[category.id]
       )}</p>
     </fieldset>
@@ -25,14 +28,17 @@ function renderVotingPage() {
     <div class="min-h-screen bg-gray-50">
       <div class="container">
         <div class="header participant-page-header">
-          <div class="flex gap-4" style="align-items: center;">
-            <a href="#home" class="nav-link">← Home</a>
-            <h1 style="margin: 0;">Vote</h1>
-          </div>
+          <a href="#home" class="nav-link">← Home</a>
           ${renderAdminLink()}
+          <h1>Vote</h1>
         </div>
 
         <div class="p-4">
+          ${awards.length === 0 ? `
+          <div class="card text-center">
+            <p class="text-muted">No one to vote for yet</p>
+          </div>
+          ` : `
           <form id="votingForm" class="space-y-4">
             <p class="text-muted">Choose one person per award. You can skip an award and vote for it later.</p>
             ${awards.join('')}
@@ -40,6 +46,7 @@ function renderVotingPage() {
             ${renderFormMessage(message, failed)}
             <button type="submit" class="btn btn-primary btn-block" ${sending ? 'disabled' : ''}>${sending ? 'Submitting...' : 'Submit Votes'}</button>
           </form>
+          `}
         </div>
       </div>
     </div>
@@ -99,8 +106,10 @@ async function submitVoteDraft() {
 
   results.forEach((result, index) => {
     const { category, participantId } = votes[index];
-    if (result.status === 'fulfilled') draft.saved[category.id] = participantId;
-    else draft.errors[category.id] = result.reason.message;
+    if (result.status === 'fulfilled') {
+      draft.saved[category.id] = participantId;
+      state.rememberSent('votes', category.id, participantId, meetingGeneration);
+    } else draft.errors[category.id] = result.reason.message;
   });
   if (Object.keys(draft.errors).length > 0) {
     showMessage('Some votes were not saved. Your choices are still here, so you can try again.');

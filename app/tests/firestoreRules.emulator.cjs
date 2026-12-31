@@ -436,7 +436,7 @@ test('meeting rules accept maximum participant counts through update and reset',
       'member:general-evaluator',
       'General Evaluator'
     ),
-    ...Array.from({ length: 10 }, (_, index) => publicParticipant(
+    ...Array.from({ length: 3 }, (_, index) => publicParticipant(
       `participant_evaluator_member_evaluator-${index}`,
       `member:evaluator-${index}`,
       `Evaluator ${index}`
@@ -447,7 +447,7 @@ test('meeting rules accept maximum participant counts through update and reset',
       `Table Topics ${index}`
     )),
   ];
-  const evaluators = Array.from({ length: 10 }, (_, index) => (
+  const evaluators = Array.from({ length: 3 }, (_, index) => (
     `participant_evaluator_member_evaluator-${index}`
   ));
   const tableTopicsReferences = Array.from({ length: 10 }, (_, index) => (
@@ -519,7 +519,7 @@ test('meeting rules accept maximum participant counts through update and reset',
   }
   assert.equal((await assertSucceeds(getDoc(doc(
     attendeeDb, 'clubs/doral/publicMeeting/current'
-  )))).data().bestEvaluator.length, 10);
+  )))).data().bestEvaluator.length, 3);
 
   await assertSucceeds(runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(reference);
@@ -715,18 +715,47 @@ test('members can hold every role and guests only Table Topics', async () => {
   await assertSucceeds(setPublicMeeting(firestore, everyRole, roles.map(member)));
 });
 
+test('an evaluator place can be empty, and older evaluator lists stay readable', async () => {
+  const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
+  const reference = doc(firestore, 'clubs/doral/publicMeeting/current');
+  const attendee = doc(testEnvironment.unauthenticatedContext().firestore(), 'clubs/doral/publicMeeting/current');
+  const speakers = ['participant_prepared_speaker_member_one', 'participant_prepared_speaker_member_two'];
+  const evaluators = [null, 'participant_evaluator_member_two'];
+  await assertSucceeds(setDoc(reference, publicMeeting({ preparedSpeakers: speakers, evaluators })));
+  await assertSucceeds(getDoc(attendee));
+  const finish = (revision, bestEvaluator) => updateDoc(reference, {
+    status: 'finished', votingClosed: true, bestEvaluator, revision, updatedAt: serverTimestamp(),
+  });
+  await assertFails(finish(2, [null]));
+  await assertSucceeds(finish(2, ['participant_evaluator_member_two']));
+
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setDoc(doc(context.firestore(), 'clubs/doral/publicMeeting/current'), publicMeeting({
+      evaluators: Array.from({ length: 10 }, (_, index) => `participant_evaluator_member_old-${index}`),
+    }));
+  });
+  await assertSucceeds(getDoc(attendee));
+  await assertFails(updateDoc(reference, { status: 'active', revision: 2, updatedAt: serverTimestamp() }));
+  await assertSucceeds(updateDoc(reference, {
+    status: 'active', evaluators: ['participant_evaluator_member_old-0'], revision: 2, updatedAt: serverTimestamp(),
+  }));
+});
+
 test('meeting rules reject private fields and invalid public participant references', async () => {
   const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
   const reference = doc(firestore, 'clubs/doral/publicMeeting/current');
+  const twoSpeakers = ['participant_prepared_speaker_member_one', 'participant_prepared_speaker_member_two'];
   const invalidDocuments = [
     publicMeeting({ email: 'private@example.invalid' }),
     publicMeeting({ toastmaster: 'invalid_reference' }),
     publicMeeting({ status: 'scheduled' }),
-    publicMeeting({ evaluators: ['participant_evaluator_member_one', 'invalid_reference'] }),
+    publicMeeting({ preparedSpeakers: twoSpeakers, evaluators: ['participant_evaluator_member_one', 'invalid_reference'] }),
     publicMeeting({ evaluators: ['participant_evaluator_member_one,participant_evaluator_member_two'] }),
-    publicMeeting({ evaluators: ['participant_evaluator_member_one', ''] }),
-    publicMeeting({ evaluators: ['participant_evaluator_member_one', 7] }),
+    publicMeeting({ preparedSpeakers: twoSpeakers, evaluators: ['participant_evaluator_member_one', ''] }),
+    publicMeeting({ preparedSpeakers: twoSpeakers, evaluators: ['participant_evaluator_member_one', 7] }),
+    // One place per speaker: not more, not fewer.
     publicMeeting({ evaluators: ['participant_evaluator_member_one', null] }),
+    publicMeeting({ preparedSpeakers: twoSpeakers, evaluators: ['participant_evaluator_member_one'] }),
     publicMeeting({ evaluators: 'participant_evaluator_member_one' }),
     publicMeeting({ revision: 2 }),
     publicMeeting({

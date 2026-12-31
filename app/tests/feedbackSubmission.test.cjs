@@ -182,7 +182,8 @@ test('feedback records the member and role, and rejects roles without written fe
   assert.equal(saved.memberId, 'ana');
   assert.equal(saved.role, 'General Evaluator');
   assert.equal(saved.meetingGeneration, 3);
-  await assert.rejects(submit('luis', 2), (error) => error.code === 'ineligible-recipient');
+  const evaluatorFeedback = await submit('luis', 2);
+  assert.equal(documents.get(`clubs/doral/feedback/${evaluatorFeedback.feedbackId}`).role, 'Evaluator');
   await assert.rejects(submit('eva', 3), (error) => error.code === 'ineligible-recipient');
 });
 

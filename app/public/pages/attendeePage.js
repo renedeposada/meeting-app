@@ -14,6 +14,24 @@ function renderFormMessage(message, failed) {
   return `<p class="${failed ? 'text-error' : 'text-success'}" role="${failed ? 'alert' : 'status'}">${escapeHtml(message)}</p>`;
 }
 
+// Shown once voting is closed. Only names: attendees never see vote counts.
+function renderWinners() {
+  const awards = state.getVotingCategories().filter(({ candidates }) => candidates.length > 0)
+    .map((category) => ({ name: category.name, winners: state.getSavedWinners(category) }));
+  if (awards.length === 0) return '';
+  if (awards.some(({ winners }) => !winners)) {
+    return '<p class="text-muted" role="status">The winners will appear here soon.</p>';
+  }
+  return awards.map(({ name, winners }) => `
+    <div class="winner">
+      <h3>${escapeHtml(name)}</h3>
+      ${winners.length > 0
+        ? `<p class="ribbon">${winners.map((winner) => escapeHtml(winner.name)).join(', ')}</p>`
+        : '<p class="text-muted">No votes</p>'}
+    </div>
+  `).join('');
+}
+
 function renderAttendeePage() {
   if (state.meetingSyncStatus === 'loading') {
     return `
@@ -64,7 +82,8 @@ function renderAttendeePage() {
           <p class="brand-eyebrow text-center">Meeting Companion</p>
           <h1 class="text-center mb-6">${escapeHtml(state.club.name)}</h1>
           <p class="text-center text-muted mb-4">This meeting has finished.</p>
-          <p class="text-center text-muted">Feedback and voting are closed.</p>
+          <p class="text-center text-muted mb-4">Feedback and voting are closed.</p>
+          ${renderWinners()}
           <p class="text-center mt-4">${renderAdminLink()}</p>
         </div>
       </div>
@@ -78,7 +97,7 @@ function renderAttendeePage() {
         <header class="header home-header">
           <div>
             <p class="brand-eyebrow">Meeting Companion</p>
-            <h1 class="header-title">${escapeHtml(state.club.name)}</h1>
+            <h1>${escapeHtml(state.club.name)}</h1>
           </div>
           ${renderAdminLink()}
         </header>
@@ -87,22 +106,16 @@ function renderAttendeePage() {
           <div class="section">
             <h2>Give Feedback</h2>
             <p class="section-description">Share constructive feedback with your fellow members.</p>
-            <a href="#feedback" class="vote-option">
-              <span class="font-semibold">Write feedback for this meeting</span>
-              <span aria-hidden="true">→</span>
-            </a>
+            <a href="#feedback" class="vote-option">Write feedback for this meeting</a>
           </div>
 
           <div class="section">
-            <h2>Vote</h2>
+            <h2>${state.meeting.votingClosed ? 'Winners' : 'Vote'}</h2>
             ${state.meeting.votingClosed
-              ? '<p class="section-description">Voting is closed. You can still give feedback.</p>'
+              ? `<p class="section-description">Voting is closed. You can still give feedback.</p>${renderWinners()}`
               : `
                 <p class="section-description">Recognize the speakers and evaluators who inspired you.</p>
-                <a href="#vote" class="vote-option">
-                  <span class="font-semibold">Vote for this meeting's awards</span>
-                  <span aria-hidden="true">→</span>
-                </a>
+                <a href="#vote" class="vote-option">Vote for this meeting's awards</a>
               `}
           </div>
         </div>

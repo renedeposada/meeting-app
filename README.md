@@ -64,24 +64,29 @@ values in `status` should be `true`.
 **Attendees** open the page and don't sign in. While the meeting is active they can
 write feedback for several people on one screen, and vote for Best Speaker, Best
 Evaluator and Best Table Topics Speaker on another. Voting again replaces the
-earlier vote.
+earlier vote. When voting closes, the home screen shows the winners.
 
 **Admins** open the **Admin** link or `/#admin/login` and sign in with Google.
 
 | Step | What happens |
 |---|---|
 | Members | Add, edit or deactivate members; they can't be deleted |
-| Meeting setup | Choose who has each role. Ctrl/Command-click selects several members; write one guest per line |
+| Meeting setup | Choose who has each role, or leave it "Not filled". Each speaker has one evaluator. For Table Topics, choose a member or "Guest" and type the name; the next slot opens by itself |
 | Start meeting | Opens feedback and voting |
-| Close Voting | Stops votes and saves the winners; feedback stays open |
+| Close Voting | Stops votes and shows the winners to everyone; if there is a tie, you choose first. Feedback stays open |
 | Finish Meeting | Closes feedback, and voting if it is still open |
 | Reset | Clears the meeting for the next one; saved feedback is kept |
 
 Participant names are public to anyone with the link. Member emails are visible
 only to admins.
 
-**Not built yet:** feedback emails. Feedback is saved, but the admin Results screen
-shows only what was sent from that same browser session.
+**Not built yet:** feedback emails. Feedback is saved in the database, but nobody can
+read it in the app. First the club must define the email service:
+
+| Option | Needs |
+|---|---|
+| A Gmail account for the club (suggested) | 2-step verification and an app password, stored as a Firebase secret |
+| A service such as Brevo | A domain the club owns; `github.io` can't be used |
 
 ## Give someone admin access
 

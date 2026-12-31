@@ -13,7 +13,7 @@ function renderFeedbackPage() {
         <summary>
           <span class="recipient-name">${escapeHtml(recipient.name)}</span>
           <span class="recipient-role">${escapeHtml(recipient.role)}</span>
-          <span id="status-${id}" class="item-status">${renderItemStatus(sent[recipient.participantId] && 'Sent', errors[recipient.participantId])}</span>
+          <span id="status-${id}" class="item-status">${renderItemStatus(sent[recipient.participantId] && !positive && !improvement && 'Sent', errors[recipient.participantId])}</span>
         </summary>
         <div class="form-group mt-4">
           <label for="positive-${id}">What worked well?</label>
@@ -31,11 +31,9 @@ function renderFeedbackPage() {
     <div class="min-h-screen bg-gray-50">
       <div class="container">
         <div class="header participant-page-header">
-          <div class="flex gap-4" style="align-items: center;">
-            <a href="#home" class="nav-link">← Home</a>
-            <h1 style="margin: 0;">Give Feedback</h1>
-          </div>
+          <a href="#home" class="nav-link">← Home</a>
           ${renderAdminLink()}
+          <h1>Give Feedback</h1>
         </div>
 
         <div class="p-4">
@@ -78,8 +76,7 @@ function attachFeedbackEvents() {
     } else if (target.dataset?.person) {
       const { person, field } = target.dataset;
       draft.entries[person] = { ...draft.entries[person], [field]: target.value, requestId: null };
-      // New text has not been sent yet, so the earlier result no longer applies.
-      delete draft.sent[person];
+      // New text has not been sent yet, so the earlier result is hidden.
       delete draft.errors[person];
       const status = document.getElementById(`status-${person}`);
       if (status) status.textContent = '';
@@ -116,6 +113,10 @@ async function submitFeedbackDraft() {
     return;
   }
 
+  const repeated = written.filter(({ participantId }) => draft.sent[participantId]).map(({ name }) => name);
+  if (repeated.length > 0
+      && !confirm(`You already sent feedback to ${repeated.join(', ')}. Send this as well?`)) return;
+
   let items;
   try {
     items = written.map((recipient) => {
@@ -148,16 +149,16 @@ async function submitFeedbackDraft() {
   })));
 
   results.forEach((result, index) => {
-    const { recipient, text, requestId } = items[index];
+    const { recipient, requestId } = items[index];
     if (result.status === 'rejected') {
       draft.errors[recipient.participantId] = result.reason.message;
       return;
     }
-    state.submitFeedback(recipient.id, text.positive, text.improvement, text.senderName);
+    draft.sent[recipient.participantId] = true;
+    state.rememberSent('feedback', recipient.participantId, true, meetingGeneration);
     // Keep the entry if the person changed it while it was being sent.
     if (draft.entries[recipient.participantId]?.requestId === requestId) {
       delete draft.entries[recipient.participantId];
-      draft.sent[recipient.participantId] = true;
     }
   });
   if (Object.keys(draft.errors).length > 0) {

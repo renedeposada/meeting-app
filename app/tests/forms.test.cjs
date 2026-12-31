@@ -53,7 +53,7 @@ function formHarness(file, formId, services = {}) {
     toastmaster: null,
     topicsmaster: null,
     generalEvaluator: null,
-    evaluators: [ana],
+    evaluators: [ana, null],
     tableTopicsParticipants: [],
   };
   state.applyMeetingSnapshot({ meeting, revision: 1, meetingGeneration: 4, exists: true });
@@ -90,7 +90,16 @@ test('one feedback form lists everyone and sends one feedback per person written
   await form.fire('submit');
   assert.equal(sent.length, 1);
 
+  // A second feedback for the same person needs a yes.
+  const questions = [];
+  let answer = false;
+  form.context.confirm = (question) => { questions.push(question); return answer; };
   form.write('member:ana', 'positive', 'Clear');
+  await form.fire('submit');
+  assert.equal(sent.length, 1);
+  assert.match(questions[0], /already sent feedback to Ana\./);
+  assert.match(form.render(), /Clear/);
+  answer = true;
   form.write('member:luis', 'improvement', 'Slower');
   form.fire('input', { id: 'includeName', checked: true });
   form.fire('input', { id: 'senderName', value: 'Guest' });
@@ -160,10 +169,11 @@ function votingHarness(submit) {
   return formHarness('votingPage.js', 'votingForm', { voteService: { submit } });
 }
 
-test('one voting form shows every award and sends only the chosen ones', async () => {
+test('one voting form shows the awards with candidates and sends only the chosen ones', async () => {
   const sent = [];
   const form = votingHarness(async (vote) => { sent.push({ ...vote }); });
-  assert.match(form.render(), /Best Speaker[\s\S]*Best Evaluator[\s\S]*Best Table Topics Speaker[\s\S]*No candidates yet/);
+  assert.match(form.render(), /Best Speaker[\s\S]*Best Evaluator/);
+  assert.doesNotMatch(form.render(), /Best Table Topics Speaker/);
   await form.fire('submit');
   assert.equal(sent.length, 0);
   assert.match(form.renders.at(-1), /Choose at least one person/);
@@ -186,6 +196,40 @@ test('one voting form shows every award and sends only the chosen ones', async (
   assert.equal(form.render().match(/✓ Vote saved/g).length, 1);
   await form.fire('submit');
   assert.deepEqual(sent.slice(2).map((vote) => vote.participantId), ['member:ana']);
+});
+
+test('the browser remembers what was sent after a refresh, but not in a new meeting', async () => {
+  const stored = new Map();
+  const localStorage = { getItem: (key) => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) };
+  const snapshot = (form, meetingGeneration = 4) => ({ meeting: form.meeting, revision: 1, meetingGeneration, exists: true });
+
+  const sent = [];
+  const vote = votingHarness(async ({ category }) => { sent.push(category); });
+  vote.context.window.localStorage = localStorage;
+  vote.fire('change', { name: 'best-speaker', value: 'member:luis' });
+  await vote.fire('submit');
+  const feedback = feedbackHarness(async () => {});
+  feedback.context.window.localStorage = localStorage;
+  feedback.write('member:ana', 'positive', 'Private text');
+  await feedback.fire('submit');
+  assert.doesNotMatch([...stored.values()].join(), /Private text/);
+
+  // A new page with the same browser storage.
+  const refreshed = votingHarness(async ({ category }) => { sent.push(category); });
+  refreshed.context.window.localStorage = localStorage;
+  refreshed.state.draftGeneration = null;
+  refreshed.state.applyMeetingSnapshot(snapshot(refreshed));
+  assert.match(refreshed.render(), /value="member:luis" checked>[\s\S]*✓ Vote saved/);
+  await refreshed.fire('submit');
+  assert.deepEqual(sent, ['best-speaker']);
+  assert.match(refreshed.render(), /already saved/);
+  assert.equal(refreshed.state.feedbackDraft.sent['member:ana'], true);
+
+  refreshed.state.applyMeetingSnapshot(snapshot(refreshed, 5));
+  assert.doesNotMatch(refreshed.render(), / checked>|✓/);
+  stored.set('meetingCompanion.sent', 'damaged');
+  refreshed.state.applyMeetingSnapshot(snapshot(refreshed, 6));
+  assert.doesNotMatch(refreshed.render(), / checked>|✓/);
 });
 
 test('a failed vote names the award, keeps the choices, and can be retried', async () => {

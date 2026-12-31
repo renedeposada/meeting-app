@@ -211,6 +211,7 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       [meeting.toastmaster, 'Toastmaster'],
       [meeting.topicsmaster, 'Topicsmaster'],
       [meeting.generalEvaluator, 'General Evaluator'],
+      ...(meeting.evaluators || []).map((id) => [id, 'Evaluator']),
     ];
     let recipientRole = null;
     for (const [referenceId, role] of eligibleRoles) {

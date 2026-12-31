@@ -43,7 +43,7 @@ erDiagram
         toastmaster string "participant ID or null"
         topicsmaster string "participant ID or null"
         generalEvaluator string "participant ID or null"
-        evaluators list "max 10 participant IDs"
+        evaluators list "one per speaker, ID or null"
         tableTopicsParticipants list "max 10 participant IDs"
         votingClosed boolean "stops votes, feedback continues"
         bestSpeaker list "winners, null until voting closes"
@@ -154,6 +154,10 @@ stateDiagram-v2
 - `revision` starts at 1 and goes up by exactly 1 on each change, so two admins
   can't overwrite each other.
 - `meetingGeneration` can go up only when the meeting becomes `ready` and empty.
+- `evaluators` has one place per prepared speaker, in the same order: the first one
+  evaluates the first speaker. A place is `null` when it isn't filled. Older meetings
+  could have up to 10 without a speaker; they stay readable, the app ignores the extra
+  ones, and the next change removes them.
 - `votingClosed` is `false` until the admin closes voting or finishes the meeting.
   It can't reopen until reset. Feedback stays open until the meeting finishes.
 - `meetingGeneration`, `votingClosed` and the winner slots may be missing in older records.
@@ -163,7 +167,8 @@ stateDiagram-v2
 |---|---|
 | Voting still open | `null` |
 | Voting closed, one winner | List with one participant document ID |
-| Voting closed, tie | List with every tied participant |
+| Voting closed, tie not decided yet | `null`, for all three awards |
+| Tie decided by the admin | List with the chosen participant |
 | Voting closed, nobody voted | Empty list |
 | After reset | `null` |
 
@@ -171,8 +176,9 @@ stateDiagram-v2
   can't change until reset.
 - *App only:* Close Voting first stops new votes, then counts the votes and saves
   the winners. If the count fails, the slots stay `null` and the admin can retry.
+  With a tie, the admin chooses one of the tied people, and then all three are saved.
 - Winners are public, like the rest of the meeting. Vote counts are not. The
-  attendee screens don't show the winners yet.
+  home screen shows the winners as soon as they are saved.
 - *App only:* the order of the states, and no person twice in the same role.
 
 ### Participant
@@ -191,7 +197,7 @@ stateDiagram-v2
 | Toastmaster | No | Yes | None |
 | Topicsmaster | No | Yes | None |
 | General Evaluator | No | Yes | None |
-| Evaluator | No | No | Best Evaluator |
+| Evaluator | No | Yes | Best Evaluator |
 | Table Topics Speaker | Yes | No | Best Table Topics Speaker |
 
 ### Vote
@@ -231,8 +237,8 @@ flowchart TD
 
 - It points to the member, not the participant, because reset removes
   participants. Guests can't receive feedback.
-- `role` is one of the four roles that get feedback. It is kept because reset
-  clears the meeting's lists.
+- `role` is one of the five roles that get feedback, or the first of them if the
+  person has several. It is kept because reset clears the meeting's lists.
 - Older feedback may have `recipientId`, a participant document ID that ends with
   the member ID, instead of `memberId` and `role`.
 - The document ID is made from the form's request ID, so pressing Send again

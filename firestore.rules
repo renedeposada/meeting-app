@@ -44,6 +44,22 @@ service cloud.firestore {
             && references.join(",").split(",").size() == references.size()));
     }
 
+    function hasValidEvaluatorAt(evaluators, index) {
+      return evaluators.size() <= index
+        || evaluators[index] == null
+        || hasValidParticipantRef(evaluators[index]);
+    }
+
+    // One place per prepared speaker, in the same order: null when not filled.
+    function hasValidEvaluators(data) {
+      return data.evaluators is list
+        && data.evaluators.size() == data.preparedSpeakers.size()
+        && data.evaluators.size() <= 3
+        && hasValidEvaluatorAt(data.evaluators, 0)
+        && hasValidEvaluatorAt(data.evaluators, 1)
+        && hasValidEvaluatorAt(data.evaluators, 2);
+    }
+
     // The role lives in the document ID and in the meeting lists. Only Table
     // Topics speakers can be guests.
     function hasMatchingParticipantId(data, participantDocumentId) {
@@ -99,6 +115,7 @@ service cloud.firestore {
       return winners == null
         || (data.get("votingClosed", false) == true
           && winners is list
+          && !winners.hasAny([null])
           && winners.size() <= candidates.size()
           && candidates.hasAll(winners));
     }
@@ -135,7 +152,9 @@ service cloud.firestore {
         && (data.toastmaster == null || hasValidParticipantRef(data.toastmaster))
         && (data.topicsmaster == null || hasValidParticipantRef(data.topicsmaster))
         && (data.generalEvaluator == null || hasValidParticipantRef(data.generalEvaluator))
-        && hasValidParticipantRefs(data.evaluators, 10)
+        // Older meetings had up to 10 evaluators without a speaker. They stay
+        // readable; every write must use one place per speaker.
+        && (hasValidEvaluators(data) || hasValidParticipantRefs(data.evaluators, 10))
         && hasValidParticipantRefs(data.tableTopicsParticipants, 10)
         && hasValidWinners(data, data.get("bestSpeaker", null), data.preparedSpeakers)
         && hasValidWinners(data, data.get("bestEvaluator", null), data.evaluators)
@@ -254,12 +273,14 @@ service cloud.firestore {
       allow create: if meetingId == "current"
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
+        && hasValidEvaluators(request.resource.data)
         && request.resource.data.revision == 1
         && request.resource.data.meetingGeneration == 1
         && request.resource.data.updatedAt == request.time;
       allow update: if meetingId == "current"
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
+        && hasValidEvaluators(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1
         && keepsVotingResult(resource.data, request.resource.data)
         && (

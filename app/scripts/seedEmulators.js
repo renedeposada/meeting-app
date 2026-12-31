@@ -75,7 +75,8 @@ export async function seedEmulators() {
     bestEvaluator: null,
     bestTableTopics: null,
     revision: 1,
-    meetingGeneration: 1,
+    // A new number on each start, so the browser doesn't think it already voted.
+    meetingGeneration: Math.floor(Date.now() / 1000),
     updatedAt: FieldValue.serverTimestamp(),
   });
   await batch.commit();

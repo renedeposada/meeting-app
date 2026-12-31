@@ -24,7 +24,7 @@ const OPTIONAL_MEETING_FIELDS = new Set([
 // Winner slots: null until voting closes, then a list of participant IDs.
 const WINNER_FIELDS = {
   bestSpeaker: { list: 'preparedSpeakers', role: 'Prepared Speaker', max: 3 },
-  bestEvaluator: { list: 'evaluators', role: 'Evaluator', max: 10 },
+  bestEvaluator: { list: 'evaluators', role: 'Evaluator', max: 3 },
   bestTableTopics: { list: 'tableTopicsParticipants', role: 'Table Topics Speaker', max: 10, allowGuests: true },
 };
 const PARTICIPANT_FIELDS = [
@@ -113,14 +113,26 @@ function normalizeParticipants(values, role, options = {}) {
   return participants;
 }
 
+// One place per prepared speaker, in the same order: null when nobody evaluates them.
+function normalizeEvaluators(values, speakers) {
+  if (!Array.isArray(values) || values.length > speakers.length) {
+    throw meetingError('invalid-meeting', 'Each evaluator needs a prepared speaker.');
+  }
+  normalizeParticipants(values.filter(Boolean), 'Evaluator');
+  return speakers.map((_, index) => (
+    values[index] ? normalizeParticipant(values[index], 'Evaluator') : null
+  ));
+}
+
 function normalizeMeetingConfiguration(value) {
   if (!value || typeof value !== 'object' || Array.isArray(value)
       || !MEETING_STATUSES.has(value.status)) {
     throw meetingError('invalid-meeting', 'The meeting configuration is invalid.');
   }
+  const preparedSpeakers = normalizeParticipants(value.preparedSpeakers, 'Prepared Speaker', { max: 3 });
   const meeting = {
     status: value.status,
-    preparedSpeakers: normalizeParticipants(value.preparedSpeakers, 'Prepared Speaker', { max: 3 }),
+    preparedSpeakers,
     toastmaster: value.toastmaster
       ? normalizeParticipant(value.toastmaster, 'Toastmaster')
       : null,
@@ -130,7 +142,7 @@ function normalizeMeetingConfiguration(value) {
     generalEvaluator: value.generalEvaluator
       ? normalizeParticipant(value.generalEvaluator, 'General Evaluator')
       : null,
-    evaluators: normalizeParticipants(value.evaluators, 'Evaluator', { max: 10 }),
+    evaluators: normalizeEvaluators(value.evaluators, preparedSpeakers),
     tableTopicsParticipants: normalizeParticipants(
       value.tableTopicsParticipants,
       'Table Topics Speaker',
@@ -151,7 +163,7 @@ function normalizeWinners(value, candidates, votingClosed) {
   if (!votingClosed || !Array.isArray(value) || new Set(value).size !== value.length) {
     throw meetingError('invalid-meeting', 'The meeting winners are invalid.');
   }
-  if (!value.every((id) => candidates.some((candidate) => candidate.participantId === id))) {
+  if (!value.every((id) => candidates.some((candidate) => candidate?.participantId === id))) {
     throw meetingError('invalid-meeting', 'A saved winner must keep their role until the meeting is reset.');
   }
   return [...value];
@@ -161,7 +173,7 @@ function serializeWinners(meeting) {
   return Object.fromEntries(Object.entries(WINNER_FIELDS).map(([field, { list, role }]) => [
     field,
     meeting[field] && meeting[field].map((id) => participantReferenceId(
-      meeting[list].find((candidate) => candidate.participantId === id),
+      meeting[list].find((candidate) => candidate?.participantId === id),
       role
     )),
   ]));
@@ -243,12 +255,15 @@ function normalizeReference(value, role, allowGuests = false) {
   return value;
 }
 
-function normalizeReferenceList(values, maximum, role, allowGuests = false) {
+function normalizeReferenceList(values, maximum, role, allowGuests = false, allowEmpty = false) {
   if (!Array.isArray(values) || values.length > maximum) {
     throw meetingError('invalid-meeting', 'The public meeting contains too many participants.');
   }
-  const references = values.map((value) => normalizeReference(value, role, allowGuests));
-  if (new Set(references).size !== references.length) {
+  const references = values.map((value) => (
+    value === null && allowEmpty ? null : normalizeReference(value, role, allowGuests)
+  ));
+  const filled = references.filter(Boolean);
+  if (new Set(filled).size !== filled.length) {
     throw meetingError('invalid-meeting', 'The public meeting contains a duplicate participant.');
   }
   return references;
@@ -283,7 +298,9 @@ function parseMeetingReferences(value) {
       generalEvaluator: value.generalEvaluator === null
         ? null
         : normalizeReference(value.generalEvaluator, 'General Evaluator'),
-      evaluators: normalizeReferenceList(value.evaluators, 10, 'Evaluator'),
+      // Older meetings could have up to 10 evaluators without a speaker. Only the
+      // ones that match a speaker are kept.
+      evaluators: normalizeReferenceList(value.evaluators, 10, 'Evaluator', false, true),
       tableTopicsParticipants: normalizeReferenceList(
         value.tableTopicsParticipants,
         10,
@@ -338,6 +355,7 @@ function participantListFromReferences(
   allowGuests = false
 ) {
   return references.map((referenceId) => {
+    if (referenceId === null) return null;
     const record = documents.get(referenceId);
     if (!record) {
       throw meetingError('invalid-meeting', 'A current meeting participant is unavailable.');
@@ -382,7 +400,7 @@ function hydrateMeeting(references, documents) {
       )
       : null,
     evaluators: participantListFromReferences(
-      references.references.evaluators,
+      references.references.evaluators.slice(0, references.references.preparedSpeakers.length),
       documents,
       'Evaluator',
       references.revision

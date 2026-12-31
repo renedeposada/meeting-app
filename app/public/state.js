@@ -12,6 +12,8 @@ function canonicalParticipantId(participant) {
   return `${participant.isGuest === true ? 'guest' : 'member'}:${participant.id}`;
 }
 
+const SENT_KEY = 'meetingCompanion.sent';
+
 class AppState {
   constructor() {
     this.meeting = structuredClone(SAMPLE_DATA.meeting);
@@ -21,15 +23,41 @@ class AppState {
     this.meetingRevision = 0;
     this.meetingGeneration = 0;
     this.meetingExists = true;
-    this.feedback = [];
     this.votes = [];
     this.currentPage = 'home';
     this.pageParams = {};
-    this.nextId = 0;
+    this.draftGeneration = null;
     this.clearDrafts();
   }
 
-  // What an attendee has written or chosen, and what was sent. Kept only in memory.
+  // What this browser already sent in the current meeting. It stays after a refresh,
+  // so nobody votes or sends feedback twice by accident. It is not a security check.
+  readSent() {
+    try {
+      const sent = JSON.parse(window.localStorage.getItem(SENT_KEY));
+      if (sent?.meetingGeneration === this.draftGeneration) {
+        return { votes: { ...sent.votes }, feedback: { ...sent.feedback } };
+      }
+    } catch (error) {
+      // Storage can be blocked or damaged. The page then remembers only until a refresh.
+    }
+    return { votes: {}, feedback: {} };
+  }
+
+  rememberSent(type, id, value, meetingGeneration) {
+    // An answer that arrives after a reset belongs to the previous meeting.
+    if (meetingGeneration !== this.draftGeneration) return;
+    const sent = this.readSent();
+    sent[type][id] = value;
+    try {
+      window.localStorage.setItem(SENT_KEY, JSON.stringify({ meetingGeneration, ...sent }));
+    } catch (error) {
+      // See readSent.
+    }
+  }
+
+  // What an attendee has written or chosen, and what was sent. Unsent text and choices
+  // are kept only in memory.
   clearDrafts() {
     this.feedbackDraft = {
       entries: {}, sent: {}, errors: {}, includeName: false, senderName: '', sending: false, message: '', failed: false,
@@ -62,7 +90,15 @@ class AppState {
 
   applyMeetingSnapshot(snapshot) {
     // A new generation is a different meeting, so old drafts no longer apply.
-    if (this.meetingGeneration && this.meetingGeneration !== snapshot.meetingGeneration) this.clearDrafts();
+    const generation = snapshot.meetingGeneration || 0;
+    if (this.draftGeneration !== generation) {
+      this.draftGeneration = generation;
+      this.clearDrafts();
+      const { votes, feedback } = this.readSent();
+      this.voteDraft.saved = votes;
+      this.voteDraft.choices = { ...votes };
+      this.feedbackDraft.sent = feedback;
+    }
     this.meeting = structuredClone({
       status: snapshot.meeting.status,
       preparedSpeakers: snapshot.meeting.preparedSpeakers,
@@ -88,23 +124,6 @@ class AppState {
     this.meetingSyncMessage = message;
   }
 
-  createId() {
-    this.nextId += 1;
-    return `local-${this.nextId}`;
-  }
-
-  submitFeedback(recipientId, wellWorked, improve, senderName = null) {
-    this.feedback.push({
-      id: Date.now(),
-      recipientId,
-      recipientName: this.getFeedbackRecipients().find((recipient) => recipient.id === recipientId)?.name,
-      wellWorked,
-      improve,
-      senderName: senderName || null,
-      timestamp: new Date(),
-    });
-  }
-
   startMeeting() {
     this.meeting.status = 'active';
   }
@@ -128,12 +147,6 @@ class AppState {
       bestEvaluator: null,
       bestTableTopics: null,
     };
-    this.feedback = [];
-    this.votes = [];
-  }
-
-  clearLocalActivity() {
-    this.feedback = [];
     this.votes = [];
   }
 
@@ -161,14 +174,12 @@ class AppState {
     }));
   }
 
-  getFeedbackByRecipient() {
-    const feedbackByRecipient = {};
-    this.getFeedbackRecipients().forEach((recipient) => {
-      feedbackByRecipient[recipient.id] = this.feedback.filter(
-        (f) => f.recipientId === recipient.id
-      );
-    });
-    return feedbackByRecipient;
+  // The saved winners of an award, or null until they are saved.
+  getSavedWinners({ winnerField, candidates }) {
+    const winners = this.meeting[winnerField];
+    return Array.isArray(winners)
+      ? candidates.filter(({ participantId }) => winners.includes(participantId))
+      : null;
   }
 
   getFeedbackRecipients() {
@@ -178,6 +189,9 @@ class AppState {
         [this.meeting.toastmaster, 'Toastmaster'],
         [this.meeting.topicsmaster, 'Topicsmaster'],
         [this.meeting.generalEvaluator, 'General Evaluator'],
+        ...this.meeting.evaluators.map((member, index) => [
+          member, `Evaluator for ${this.meeting.preparedSpeakers[index]?.name}`,
+        ]),
       ].filter(([member]) => member).map(([member, role]) => ({ ...member, role })),
     ];
     return roles
@@ -186,9 +200,17 @@ class AppState {
         participantId: canonicalParticipantId(member),
       }))
       .filter((member) => member.participantId)
+      // Someone with several roles appears once, with all of them.
       .filter((member, index, recipients) =>
         recipients.findIndex((other) => other.participantId === member.participantId) === index
-      );
+      )
+      .map((member) => ({
+        ...member,
+        role: roles
+          .filter((other) => canonicalParticipantId(other) === member.participantId)
+          .map(({ role }) => role)
+          .join(', '),
+      }));
   }
 
   getVotingCategories() {
@@ -201,7 +223,7 @@ class AppState {
       id: category.id,
       name: category.name,
       winnerField: category.winnerField,
-      candidates: candidates[index].map((candidate) => ({
+      candidates: candidates[index].filter(Boolean).map((candidate) => ({
         ...candidate,
         participantId: canonicalParticipantId(candidate),
       })),
