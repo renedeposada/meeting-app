@@ -1,0 +1,117 @@
+# Meeting Companion
+
+> **IMPORTANT: after every change to `AGENTS.md`, run `npm run sync:agents` from
+> `app/`** and commit both files. It copies this file to
+> `.github/copilot-instructions.md` for GitHub Copilot. Never edit that copy;
+> `npm test` fails if the two differ. `CLAUDE.md` imports this file by itself.
+
+Mobile-first web app that helps a Toastmasters club run its meetings: attendees
+vote and send written feedback from their phones, and an admin sets up and
+controls the meeting. Doral Toastmasters is the first club.
+
+**Principle:** support the meeting, don't replace it. Scan, give feedback or
+vote, put the phone away.
+
+When documents disagree, trust the code, then this file, then `README.md`.
+`planning/` describes the intended product, not what is built.
+
+## Status
+
+| Feature | State |
+|---|---|
+| Admin Google sign-in, member directory | Built, in Firestore |
+| Meeting setup and Ready -> Active -> Finished -> Reset | Built, live through Firestore |
+| Sending feedback | Built, through the `submitFeedback` function |
+| Voting and results | **Partial:** kept in the voter's browser memory, never shared |
+| Admin view of feedback | **Partial:** shows only the current browser session |
+| Feedback emails | Not built; feedback stays `deliveryStatus: "pending"` |
+| More than one club | Data is separated by club, but `clubId` is fixed to `doral` |
+| Full local emulator mode | Not built; the page always uses cloud Auth and Firestore |
+
+## Architecture
+
+Plain HTML, CSS and JavaScript. No framework, bundler or build step. GitHub
+Pages serves the site; the browser talks directly to Firebase.
+
+```text
+pages/*  <- app.js <- router.js      screens, chosen by URL hash
+   |
+state.js                             in-memory state
+   |
+adminAuth / memberService / meetingService -> Firebase Auth, Firestore (firestore.rules)
+feedbackService -> submitFeedback function -> Firestore (Admin SDK, bypasses rules)
+```
+
+| Path | Purpose |
+|---|---|
+| `index.html` | Entry point; loads scripts in dependency order |
+| `app/public/` | Frontend: services, state, router, `pages/` |
+| `app/functions/index.js` | `submitFeedback`, the only backend code |
+| `app/tests/` | Unit tests and Firestore rules tests |
+| `firestore.rules` | Access control and schema checks |
+| `firebase.json` | Rules, function and emulator configuration |
+
+## Data
+
+Firestore, all under `clubs/{clubId}/`:
+
+| Path | Browser access |
+|---|---|
+| `admins/{uid}` | Read own active record only; created by hand in the console |
+| `members/{id}` | Club admins read, create, update; no delete |
+| `publicMeeting/current` | Public read; club admins write |
+| `publicMeeting/current/participants/{id}` | Public read if in the current meeting; club admins write |
+| `feedback/`, `feedbackRequests/`, `feedbackRateLimits/` | None; only the function |
+
+- `revision` goes up by 1 on every meeting change and prevents overwrites.
+- `meetingGeneration` goes up on reset and rejects feedback for an old meeting.
+- A participant document ID is person + role; `participantId` is the person.
+
+## Rules for changes
+
+**Privacy and security**
+- Never expose member emails in attendee screens, `AppState` or `publicMeeting`.
+- Never load the `members` collection on an attendee screen.
+- Attendees never sign in. Feedback is anonymous unless they add their name.
+- Attendees never see vote totals or anyone's feedback.
+- Enforce access in `firestore.rules` or the function, never only in the UI.
+- No secrets or real member data in the repo. The Firebase web `apiKey` is public
+  by design.
+- Reset must never delete undelivered feedback.
+
+**Code**
+- Scripts share globals, not imports. Add new files to `index.html` before `app.js`.
+- Pages return HTML strings; events are attached after rendering.
+- Wrap user-provided text in `escapeHtml()`.
+- Pages use the services; they never call Firestore directly.
+- A new data field usually changes the service or function, `firestore.rules`,
+  the form and the tests together.
+
+**Scope:** no attendee accounts, agendas, timers, AI feedback or club sign-up
+unless asked. Voting has exactly three awards: Best Speaker, Best Evaluator and
+Best Table Topics Speaker. Show ties; don't break them.
+
+## Commands
+
+```bash
+python3 -m http.server 8000        # from the repo root: http://localhost:8000
+cd app && npm test                 # unit tests
+cd app && npm run test:rules       # rules tests; needs npm install and Java
+cd app && npm run sync:agents      # after every change to AGENTS.md
+```
+
+The local page uses the **shared** cloud project `tm-meeting-companion-dev`:
+admin changes are real, and so is feedback unless `?feedbackMode=emulator` is set.
+
+## Deployment
+
+- Merging does not deploy `firestore.rules` or the function; someone with
+  Firebase access must do it.
+- Never deploy or change the Firebase project without explicit approval.
+- Work on a branch and merge into `main` through a pull request.
+
+## More detail
+
+- `README.md`: setup, Firebase, feedback and deployment
+- `planning/TM-meeting-PRD.md`: product requirements and acceptance criteria
+- `planning/TM-meeting-wireframes.md`: screen layouts
