@@ -62,10 +62,7 @@ function renderAttendeePage() {
   }
 
   // Active meeting
-  const recipients = state.getFeedbackRecipients();
-  const categories = state.getVotingCategories();
-
-  let html = `
+  return `
     <div class="min-h-screen bg-gray-50">
       <div class="container">
         <header class="header home-header">
@@ -77,54 +74,29 @@ function renderAttendeePage() {
         </header>
 
         <div class="p-4">
-          <!-- Give Feedback Section -->
           <div class="section">
             <h2>Give Feedback</h2>
             <p class="section-description">Share constructive feedback with your fellow members.</p>
-            <div class="space-y-3">
-  `;
-
-  recipients.forEach((recipient) => {
-    html += `
-      <div class="recipient-card">
-        <div>
-          <div class="recipient-name">${escapeHtml(recipient.name)}</div>
-          <div class="recipient-role">${escapeHtml(recipient.role)}</div>
-        </div>
-        <a href="#feedback/${recipient.id}" class="btn btn-primary">Give Feedback</a>
-      </div>
-    `;
-  });
-
-  html += `
-            </div>
+            <a href="#feedback" class="vote-option">
+              <span class="font-semibold">Write feedback for this meeting</span>
+              <span aria-hidden="true">→</span>
+            </a>
           </div>
 
-          <!-- Vote Section -->
           <div class="section">
             <h2>Vote</h2>
-            <p class="section-description">${state.meeting.votingClosed
-              ? 'Voting is closed. You can still give feedback.'
-              : 'Recognize the speakers and evaluators who inspired you.'}</p>
-            <div class="space-y-3">
-  `;
-
-  if (!state.meeting.votingClosed) categories.forEach((category) => {
-    html += `
-      <a href="#vote/${category.id}" class="vote-option">
-        <span class="font-semibold">${category.name}</span>
-        <span aria-hidden="true">→</span>
-      </a>
-    `;
-  });
-
-  html += `
-            </div>
+            ${state.meeting.votingClosed
+              ? '<p class="section-description">Voting is closed. You can still give feedback.</p>'
+              : `
+                <p class="section-description">Recognize the speakers and evaluators who inspired you.</p>
+                <a href="#vote" class="vote-option">
+                  <span class="font-semibold">Vote for this meeting's awards</span>
+                  <span aria-hidden="true">→</span>
+                </a>
+              `}
           </div>
         </div>
       </div>
     </div>
   `;
-
-  return html;
 }

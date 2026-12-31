@@ -26,6 +26,13 @@ class AppState {
     this.currentPage = 'home';
     this.pageParams = {};
     this.nextId = 0;
+    this.clearDrafts();
+  }
+
+  // What an attendee has written or chosen but not sent yet. Kept only in memory.
+  clearDrafts() {
+    this.feedbackDraft = { entries: {}, includeName: false, senderName: '', sending: false, message: '' };
+    this.voteDraft = { choices: {}, sending: false, message: '' };
   }
 
   beginMeetingSync(clearCurrentMeeting = false) {
@@ -52,6 +59,8 @@ class AppState {
   }
 
   applyMeetingSnapshot(snapshot) {
+    // A new generation is a different meeting, so old drafts no longer apply.
+    if (this.meetingGeneration && this.meetingGeneration !== snapshot.meetingGeneration) this.clearDrafts();
     this.meeting = structuredClone({
       status: snapshot.meeting.status,
       preparedSpeakers: snapshot.meeting.preparedSpeakers,

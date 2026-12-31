@@ -9,7 +9,7 @@ function element(properties = {}) {
   return {
     ...properties,
     addEventListener(type, handler) { listeners[type] = handler; },
-    dispatch(type) { return listeners[type]({ preventDefault() {} }); },
+    dispatch(type, target) { return listeners[type]({ target, preventDefault() {} }); },
   };
 }
 
@@ -29,136 +29,163 @@ function loadPage(file, elements, extra = {}) {
   return context;
 }
 
-test('feedback form attaches handlers, records named feedback, and navigates', async () => {
-  const elements = {
-    feedbackForm: element({ querySelector: () => element({ disabled: false, textContent: '' }) }),
-    includeName: element({ checked: true }),
-    nameField: element({ style: {} }),
-    senderName: element({ value: 'Guest', required: false }),
-    wellWorked: element({ value: 'Clear' }),
-    improve: element({ value: 'Slower' }),
+// Loads the real state with one page. The form reports edits through events, as in the browser.
+function formHarness(file, formId, services = {}) {
+  const form = element({});
+  const nameField = element({ style: {} });
+  const context = vm.createContext({
+    structuredClone,
+    document: { getElementById: (id) => ({ [formId]: form, nameField })[id] || null },
+    router: { navigateTo(page) { this.page = page; } },
+    renderAdminLink: () => '',
+    renderAttendeePage: () => 'home',
+    window: { location: { hash: '' }, firebaseServices: { clubId: 'doral' } },
+    ...services,
+  });
+  for (const script of ['data.js', 'state.js', `pages/${file}`]) {
+    vm.runInContext(fs.readFileSync(path.join(__dirname, '../public', script), 'utf8'), context);
+  }
+  const state = vm.runInContext('state', context);
+  const ana = { id: 'ana', name: 'Ana', isGuest: false };
+  const luis = { id: 'luis', name: 'Luis', isGuest: false };
+  const meeting = {
+    status: 'active',
+    preparedSpeakers: [ana, luis],
+    toastmaster: null,
+    topicsmaster: null,
+    generalEvaluator: null,
+    evaluators: [ana],
+    tableTopicsParticipants: [],
   };
-  let submitted;
-  let submittedPayload;
-  const context = loadPage('feedbackPage.js', elements, {
-    router: { pageParams: { recipientId: 'wx7pgMiS6QssCVkRls26' } },
-    state: {
-      meeting: { status: 'active' },
-      meetingSyncStatus: 'loaded',
-      meetingGeneration: 4,
-      submitFeedback: (...args) => { submitted = args; },
-      getFeedbackRecipients: () => [{
-        id: 'wx7pgMiS6QssCVkRls26',
-        participantId: 'member:wx7pgMiS6QssCVkRls26',
-        name: 'Alex Example',
-        role: 'Prepared Speaker',
-      }],
-    },
-    window: {
-      location: { hash: '' },
-      firebaseServices: { clubId: 'doral' },
-      crypto: { randomUUID: () => '12345678-1234-1234-1234-123456789012' },
-    },
+  state.applyMeetingSnapshot({ meeting, revision: 1, meetingGeneration: 4, exists: true });
+  const renders = [];
+  const render = vm.runInContext(file === 'votingPage.js' ? 'renderVotingPage' : 'renderFeedbackPage', context);
+  context.window.meetingApp = { render: () => renders.push(render()) };
+  vm.runInContext(file === 'votingPage.js' ? 'attachVotingEvents()' : 'attachFeedbackEvents()', context);
+  return {
+    context, state, meeting, render, renders,
+    fire: (type, target) => form.dispatch(type, target),
+    write: (person, field, value) => form.dispatch('input', { value, dataset: { person, field } }),
+  };
+}
+
+function feedbackHarness(submit) {
+  let nextRequest = 0;
+  return formHarness('feedbackPage.js', 'feedbackForm', {
     feedbackService: {
-      validateText: (positive, improvement, senderName, includeName) => ({
-        positive,
-        improvement,
-        senderName: includeName ? senderName : null,
-      }),
-      createRequestId: () => '12345678-1234-1234-1234-123456789012',
-      submit: async (payload) => {
-        submittedPayload = payload;
-        return { success: true, feedbackId: 'feedback-test' };
+      validateText: (positive = '', improvement = '', senderName, includeName) => {
+        if (includeName && !senderName) throw new Error('Enter a name.');
+        return { positive, improvement, senderName: includeName ? senderName : null };
       },
+      createRequestId: () => `request-${nextRequest += 1}`,
+      submit,
     },
   });
-  context.attachFeedbackEvents();
-  elements.includeName.dispatch('change');
-  assert.equal(elements.nameField.style.display, 'block');
-  assert.equal(elements.senderName.required, true);
-  await elements.feedbackForm.dispatch('submit');
-  assert.deepEqual(submitted, ['wx7pgMiS6QssCVkRls26', 'Clear', 'Slower', 'Guest']);
-  assert.equal(submittedPayload.recipientId, 'member:wx7pgMiS6QssCVkRls26');
-  assert.equal(submittedPayload.meetingGeneration, 4);
-  assert.equal(context.window.location.hash, 'feedback-confirmation');
+}
+
+test('one feedback form lists everyone and sends one feedback per person written to', async () => {
+  const sent = [];
+  const form = feedbackHarness(async (payload) => { sent.push({ ...payload }); });
+  assert.match(form.render(), /Ana[\s\S]*Luis/);
+  form.write('member:ana', 'positive', 'Clear');
+  await form.fire('submit');
+  assert.equal(sent.length, 1);
+
+  form.write('member:ana', 'positive', 'Clear');
+  form.write('member:luis', 'improvement', 'Slower');
+  form.fire('input', { id: 'includeName', checked: true });
+  form.fire('input', { id: 'senderName', value: 'Guest' });
+  await form.fire('submit');
+  assert.deepEqual(sent.slice(1), [
+    { clubId: 'doral', meetingGeneration: 4, recipientId: 'member:ana', positive: 'Clear', improvement: '', senderName: 'Guest', requestId: 'request-2' },
+    { clubId: 'doral', meetingGeneration: 4, recipientId: 'member:luis', positive: '', improvement: 'Slower', senderName: 'Guest', requestId: 'request-3' },
+  ]);
+  assert.equal(form.context.window.location.hash, 'feedback-confirmation');
+  assert.doesNotMatch(form.render(), /Clear|Slower/);
 });
 
-test('feedback form rejects an unknown recipient before submission', async () => {
-  const message = element({ textContent: '' });
-  const submitButton = element({ disabled: false, textContent: '' });
-  const elements = {
-    feedbackForm: element({
-      querySelector: () => submitButton,
-      appendChild: () => {},
-    }),
-    includeName: element({ checked: false }),
-    nameField: element({ style: {} }),
-    senderName: element({ value: '', required: false }),
-    wellWorked: element({ value: 'Clear and useful.' }),
-    improve: element({ value: '' }),
-    feedbackSubmitMessage: message,
-  };
-  let submitted = false;
-  const context = loadPage('feedbackPage.js', elements, {
-    router: { pageParams: { recipientId: 'unknown-recipient' } },
-    state: {
-      meeting: { status: 'active' },
-      meetingSyncStatus: 'loaded',
-      meetingGeneration: 4,
-      getFeedbackRecipients: () => [],
-      submitFeedback: () => { submitted = true; },
-    },
-    window: { location: { hash: '' }, firebaseServices: { clubId: 'doral' } },
-    feedbackService: {
-      validateText: () => ({ positive: 'Clear and useful.', improvement: '', senderName: null }),
-      createRequestId: () => '12345678-1234-1234-1234-123456789012',
-      submit: async () => { submitted = true; },
-    },
+test('if some feedback fails, only that one is kept and retried with the same request ID', async () => {
+  const sent = [];
+  let online = false;
+  const form = feedbackHarness(async ({ recipientId, requestId }) => {
+    sent.push([recipientId, requestId]);
+    if (recipientId === 'member:luis' && !online) throw new Error('Check your connection.');
   });
-  context.attachFeedbackEvents();
-  await elements.feedbackForm.dispatch('submit');
-  assert.equal(submitted, false);
-  assert.equal(submitButton.disabled, false);
-  assert.match(message.textContent, /not eligible/);
+  form.write('member:ana', 'positive', 'Clear');
+  form.write('member:luis', 'positive', 'Funny');
+  await form.fire('submit');
+  assert.match(form.renders[0], /disabled>Sending/);
+  assert.match(form.renders.at(-1), /Sent for Ana\. Not sent for Luis: Check your connection\./);
+  assert.match(form.renders.at(-1), /Funny/);
+  assert.doesNotMatch(form.renders.at(-1), /Clear/);
+  assert.equal(form.context.window.location.hash, '');
+
+  online = true;
+  await form.fire('submit');
+  assert.deepEqual(sent.slice(2), [['member:luis', 'request-2']]);
+  assert.equal(form.context.window.location.hash, 'feedback-confirmation');
+});
+
+test('editing after a failure uses a new request ID, and empty forms send nothing', async () => {
+  const sent = [];
+  const form = feedbackHarness(async ({ requestId }) => { sent.push(requestId); throw new Error('Offline.'); });
+  form.write('member:ana', 'positive', '   ');
+  await form.fire('submit');
+  assert.equal(sent.length, 0);
+  assert.match(form.renders.at(-1), /Write feedback for at least one person/);
+
+  form.write('member:ana', 'positive', 'Clear');
+  await form.fire('submit');
+  form.write('member:ana', 'positive', 'Very clear');
+  await form.fire('submit');
+  assert.deepEqual(sent, ['request-1', 'request-2']);
+});
+
+test('what an attendee typed survives a meeting change but not a new meeting', () => {
+  const form = feedbackHarness(async () => {});
+  form.write('member:ana', 'positive', 'Half <written>');
+  form.state.applyMeetingSnapshot({
+    meeting: { ...form.meeting, votingClosed: true }, revision: 2, meetingGeneration: 4, exists: true,
+  });
+  assert.match(form.render(), /Half &lt;written&gt;/);
+  form.state.applyMeetingSnapshot({ meeting: form.meeting, revision: 3, meetingGeneration: 5, exists: true });
+  assert.doesNotMatch(form.render(), /Half/);
 });
 
 function votingHarness(submit) {
-  const selected = { value: 'member:member-1' };
-  const elements = {
-    votingForm: element({ querySelector: () => selected }),
-    submitBtn: element({ disabled: true, textContent: 'Submit Vote' }),
-    voteMessage: element({ textContent: '' }),
-  };
-  const context = loadPage('votingPage.js', elements, {
-    state: { meeting: { status: 'active' }, meetingSyncStatus: 'loaded', meetingGeneration: 4 },
-    router: { pageParams: { categoryId: 'best-speaker' } },
-    voteService: { submit },
-  });
-  context.attachVotingEvents();
-  return { context, elements };
+  return formHarness('votingPage.js', 'votingForm', { voteService: { submit } });
 }
 
-test('voting form sends the selected candidate and confirms only after it is saved', async () => {
-  let submitted;
-  const { context, elements } = votingHarness(async (vote) => { submitted = vote; });
-  elements.votingForm.dispatch('change');
-  assert.equal(elements.submitBtn.disabled, false);
-  const pending = elements.votingForm.dispatch('submit');
-  assert.equal(elements.submitBtn.disabled, true);
-  assert.equal(context.window.location.hash, '');
-  await pending;
-  assert.deepEqual({ ...submitted }, {
-    category: 'best-speaker', participantId: 'member:member-1', meetingGeneration: 4,
-  });
-  assert.equal(context.window.location.hash, 'vote-confirmation');
+test('one voting form shows every award and sends only the chosen ones', async () => {
+  const sent = [];
+  const form = votingHarness(async (vote) => { sent.push({ ...vote }); });
+  assert.match(form.render(), /Best Speaker[\s\S]*Best Evaluator[\s\S]*Best Table Topics Speaker[\s\S]*No candidates yet/);
+  await form.fire('submit');
+  assert.equal(sent.length, 0);
+  assert.match(form.renders.at(-1), /Choose at least one person/);
+
+  form.fire('change', { name: 'best-speaker', value: 'member:luis' });
+  form.fire('change', { name: 'best-evaluator', value: 'member:ana' });
+  await form.fire('submit');
+  assert.deepEqual(sent, [
+    { category: 'best-speaker', participantId: 'member:luis', meetingGeneration: 4 },
+    { category: 'best-evaluator', participantId: 'member:ana', meetingGeneration: 4 },
+  ]);
+  assert.equal(form.context.window.location.hash, 'vote-confirmation');
 });
 
-test('a failed vote shows the reason and can be retried', async () => {
-  const { context, elements } = votingHarness(async () => { throw new Error('Voting is closed.'); });
-  await elements.votingForm.dispatch('submit');
-  assert.equal(elements.voteMessage.textContent, 'Voting is closed.');
-  assert.equal(elements.submitBtn.disabled, false);
-  assert.equal(context.window.location.hash, '');
+test('a failed vote names the award, keeps the choices, and can be retried', async () => {
+  const form = votingHarness(async ({ category }) => {
+    if (category === 'best-evaluator') throw new Error('Try again.');
+  });
+  form.fire('change', { name: 'best-speaker', value: 'member:luis' });
+  form.fire('change', { name: 'best-evaluator', value: 'member:ana' });
+  await form.fire('submit');
+  const page = form.renders.at(-1);
+  assert.match(page, /Saved for Best Speaker\. Not saved for Best Evaluator: Try again\./);
+  assert.equal(page.match(/ checked>/g).length, 2);
+  assert.doesNotMatch(page, /disabled/);
+  assert.equal(form.context.window.location.hash, '');
 });
 
 test('Google sign-in button invokes Firebase authentication', async () => {

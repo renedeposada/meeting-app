@@ -27,9 +27,8 @@ test('participant screens remain public and link to the appropriate Admin entry 
       vm.runInContext(`state.meeting.status = '${status}'`, app);
       assert.ok(app.renderAttendeePage().includes(`href="${destination}"`));
     }
-    vm.runInContext("state.meeting.status = 'active'; router.pageParams = { recipientId: 'demo-speaker-1' }", app);
+    vm.runInContext("state.meeting.status = 'active'", app);
     assert.ok(app.renderFeedbackPage().includes(`href="${destination}"`));
-    vm.runInContext("router.pageParams = { categoryId: 'best-speaker' }", app);
     assert.ok(app.renderVotingPage().includes(`href="${destination}"`));
     assert.ok(app.renderFeedbackConfirmationPage().includes(`href="${destination}"`));
     assert.ok(app.renderVoteConfirmationPage().includes(`href="${destination}"`));
@@ -38,28 +37,23 @@ test('participant screens remain public and link to the appropriate Admin entry 
 
 test('closed voting hides the vote links and form but keeps feedback open', () => {
   const app = appContext();
-  vm.runInContext("state.meeting.status = 'active'; router.pageParams = { categoryId: 'best-speaker' }", app);
-  assert.match(app.renderAttendeePage(), /#vote\//);
+  vm.runInContext("state.meeting.status = 'active'", app);
+  assert.match(app.renderAttendeePage(), /#vote"/);
   assert.match(app.renderVotingPage(), /id="votingForm"/);
   vm.runInContext('state.meeting.votingClosed = true', app);
   assert.match(app.renderAttendeePage(), /Voting is closed/);
-  assert.match(app.renderAttendeePage(), /#feedback\//);
-  assert.doesNotMatch(app.renderAttendeePage(), /#vote\//);
+  assert.match(app.renderAttendeePage(), /#feedback"/);
+  assert.doesNotMatch(app.renderAttendeePage(), /#vote"/);
   assert.doesNotMatch(app.renderVotingPage(), /id="votingForm"/);
 });
 
-test('feedback routes resolve raw and canonical member recipient IDs', () => {
-  const app = appContext();
-  vm.runInContext(`
-    state.meeting.status = 'active';
-    state.meeting.preparedSpeakers = [{ id: 'wx7pgMiS6QssCVkRls26', name: 'Alex Example' }];
-  `, app);
-
-  vm.runInContext("router.pageParams = { recipientId: 'wx7pgMiS6QssCVkRls26' }", app);
-  assert.match(app.renderFeedbackPage(), /Alex Example/);
-
-  vm.runInContext("router.pageParams = { recipientId: 'member:wx7pgMiS6QssCVkRls26' }", app);
-  assert.match(app.renderFeedbackPage(), /Alex Example/);
+test('older links to one person or award open the combined screens', () => {
+  const app = vm.createContext({ window: { addEventListener() {} } });
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../public/router.js'), 'utf8'), app);
+  for (const [link, screen] of [['feedback/ana', 'feedback'], ['vote/best-speaker', 'vote'], ['admin/results', 'admin-results']]) {
+    vm.runInContext(`router.navigateTo('${link}')`, app);
+    assert.equal(vm.runInContext('router.currentPage', app), screen);
+  }
 });
 
 test('participant screens display the configured organization name', () => {

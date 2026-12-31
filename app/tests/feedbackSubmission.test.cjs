@@ -21,6 +21,20 @@ function validPayload(overrides = {}) {
   };
 }
 
+function reference(documents, path) {
+  return {
+    path,
+    get: async () => ({ exists: documents.has(path), data: () => documents.get(path) }),
+  };
+}
+
+// The only merged write is the counter, which adds 1 with increment().
+function store(documents, path, value, options) {
+  documents.set(path, options?.merge
+    ? { ...value, count: (documents.get(path)?.count || 0) + 1 }
+    : value);
+}
+
 test('backend validates anonymous and named feedback', async () => {
   const { validateSubmission } = await loadBackend();
   assert.equal(validateSubmission(validPayload()).senderName, null);
@@ -73,7 +87,7 @@ test('backend persists once for retries and rejects stale or finished meetings',
     ['clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_speaker-1', participant],
   ]);
   const firestore = {
-    doc(path) { return { path }; },
+    doc: (path) => reference(documents, path),
     async runTransaction(work) {
       const transaction = {
         async get(reference) {
@@ -82,8 +96,8 @@ test('backend persists once for retries and rejects stale or finished meetings',
             data: () => documents.get(reference.path),
           };
         },
-        set(reference, value) {
-          documents.set(reference.path, value);
+        set(reference, value, options) {
+          store(documents, reference.path, value, options);
           writes.push([reference.path, value]);
         },
       };
@@ -147,13 +161,13 @@ test('feedback records the member and role, and rejects roles without written fe
     [`${participants}participant_table_topics_speaker_member_eva`, { participantId: 'member:eva', meetingRevision: 5 }],
   ]);
   const firestore = {
-    doc(path) { return { path }; },
+    doc: (path) => reference(documents, path),
     async runTransaction(work) {
       return work({
         async get({ path }) {
           return { exists: documents.has(path), data: () => documents.get(path) };
         },
-        set({ path }, value) { documents.set(path, value); },
+        set({ path }, value, options) { store(documents, path, value, options); },
       });
     },
   };
@@ -172,7 +186,7 @@ test('feedback records the member and role, and rejects roles without written fe
   await assert.rejects(submit('eva', 3), (error) => error.code === 'ineligible-recipient');
 });
 
-test('distributed rate limit applies across separate firestore connections and expires', async () => {
+test('rate limit fits a club on one Wi-Fi, applies across connections, and allows retries', async () => {
   const { processSubmission } = await loadBackend();
   const meeting = {
     status: 'active',
@@ -189,7 +203,7 @@ test('distributed rate limit applies across separate firestore connections and e
     ['clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_speaker-1', participant],
   ]);
   const firestoreForInstance = () => ({
-    doc(path) { return { path }; },
+    doc: (path) => reference(documents, path),
     async runTransaction(work) {
       const transaction = {
         async get(reference) {
@@ -198,8 +212,8 @@ test('distributed rate limit applies across separate firestore connections and e
             data: () => documents.get(reference.path),
           };
         },
-        set(reference, value) {
-          documents.set(reference.path, value);
+        set(reference, value, options) {
+          store(documents, reference.path, value, options);
         },
       };
       return work(transaction);
@@ -208,7 +222,8 @@ test('distributed rate limit applies across separate firestore connections and e
 
   const stableRequest = '77777777-4321-4321-4321-777777777777';
   await processSubmission(validPayload({ requestId: stableRequest }), 'shared-wifi-ip', firestoreForInstance());
-  for (let index = 0; index < 59; index += 1) {
+  // 30 people writing to 6 others is 180; the limit is 300.
+  for (let index = 0; index < 299; index += 1) {
     await processSubmission(validPayload({
       requestId: `12345678-1234-1234-1234-${String(index).padStart(12, '0')}`,
     }), 'shared-wifi-ip', firestoreForInstance());

@@ -11,7 +11,7 @@ const screens = read(root, 'SCREEN.md');
 test('SCREEN.md lists exactly the screens the app has', () => {
   const routes = [...read(publicFolder, 'app.js').matchAll(/router\.register\('([^']+)'/g)]
     .map(([, route]) => route.replace(/^admin-/, 'admin/'));
-  // The overview table has each address in its second column, like `#vote/{category}`.
+  // The overview table has each address in its second column, like `#vote`.
   const documented = [...screens.matchAll(/^\| \[[^\]]+\]\([^)]+\) \| `#([^`{]+?)\/?(?:\{[^`]*)?` \|/gm)]
     .map(([, address]) => address);
   assert.ok(routes.length > 0);

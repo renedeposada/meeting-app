@@ -76,7 +76,7 @@ erDiagram
         participantId string "member:ID or guest:ID"
     }
     RATE_LIMIT {
-        count integer "max 60 feedback or 300 votes"
+        count integer "max 300 per window"
         windowStartAt timestamp
         expiresAt timestamp "after 10 minutes"
     }
@@ -224,7 +224,7 @@ flowchart TD
     Active -->|No| Reject
     Active -->|Yes| Eligible{Recipient's role<br/>gets feedback?}
     Eligible -->|No| Reject
-    Eligible -->|Yes| Rate{60 or fewer in 10 min<br/>for this IP and club?}
+    Eligible -->|Yes| Rate{300 or fewer in 10 min<br/>for this IP and club?}
     Rate -->|No| Reject
     Rate -->|Yes| Save([Saved as pending])
 ```

@@ -36,8 +36,9 @@ values in `status` should be `true`.
 ## Using the app
 
 **Attendees** open the page and don't sign in. While the meeting is active they can
-send feedback and vote for Best Speaker, Best Evaluator and Best Table Topics
-Speaker. Voting again replaces the earlier vote.
+write feedback for several people on one screen, and vote for Best Speaker, Best
+Evaluator and Best Table Topics Speaker on another. Voting again replaces the
+earlier vote.
 
 **Admins** open the **Admin** link or `/#admin/login` and sign in with Google.
 

@@ -16,10 +16,10 @@ planned layouts. This file describes what is built. Data fields are in
 | Screen | Address | Who | Status |
 |---|---|---|---|
 | [Home](#home) | `#home` | Everyone | Done |
-| [Give Feedback](#give-feedback) | `#feedback/{recipientId}` | Everyone | Done |
+| [Give Feedback](#give-feedback) | `#feedback` | Everyone | Done |
 | [Feedback recorded](#confirmations) | `#feedback-confirmation` | Everyone | Done |
-| [Vote](#vote) | `#vote/{category}` | Everyone | Done |
-| [Vote submitted](#confirmations) | `#vote-confirmation` | Everyone | Done |
+| [Vote](#vote) | `#vote` | Everyone | Done |
+| [Votes submitted](#confirmations) | `#vote-confirmation` | Everyone | Done |
 | [Admin sign-in](#admin-sign-in) | `#admin/login` | Everyone; only admins get past it | Done |
 | [Meeting Control](#meeting-control) | `#admin/dashboard` | Club admin | **Partial:** no feedback emails |
 | [Members](#members) | `#admin/members` | Club admin | Done |
@@ -30,7 +30,7 @@ planned layouts. This file describes what is built. Data fields are in
 flowchart LR
     subgraph Attendee["Attendee, no sign-in"]
         Home --> Feedback[Give Feedback] --> FeedbackOk[Feedback recorded]
-        Home --> Vote --> VoteOk[Vote submitted]
+        Home --> Vote --> VoteOk[Votes submitted]
         FeedbackOk --> Home
         VoteOk --> Home
     end
@@ -55,8 +55,8 @@ Every admin screen has the same menu, so an admin can go from any of them to any
 | Meeting | Home | Give Feedback | Vote |
 |---|---|---|---|
 | Ready | "The meeting is not active yet." | Closed | Closed |
-| Active, voting open | People and awards | Open | Open |
-| Active, voting closed | People, and "Voting is closed." | Open | Closed |
+| Active, voting open | Feedback and voting links | Open | Open |
+| Active, voting closed | Feedback link, and "Voting is closed." | Open | Closed |
 | Finished | "This meeting has finished." | Closed | Closed |
 
 Opening a closed screen shows Home instead.
@@ -69,46 +69,52 @@ Nobody signs in. These screens never show emails, vote counts or other people's 
 
 | | |
 |---|---|
-| **Shows** | People who can receive feedback, with their role, and the three awards |
+| **Shows** | The club name, one link to give feedback and one to vote |
 | **Reads** | `publicMeeting/current` and its `participants`; updates by itself |
 | **User enters** | Nothing |
 | **Saves** | Nothing |
 | **Goes to** | Give Feedback, Vote, Admin sign-in |
 | **If it fails** | "Meeting information is temporarily unavailable." |
 
-Evaluators and Table Topics speakers don't appear under feedback; they can only get votes.
-
 ### Give Feedback
+
+One screen for the whole meeting: everyone who can receive feedback is on it.
 
 | | |
 |---|---|
-| **Shows** | The person's name and role, and the form |
+| **Shows** | Each person's name and role; tapping a name opens their two boxes |
 | **Reads** | The current meeting |
-| **User enters** | What worked well, what could help improve (at least one of them), and their name if they choose to add it |
-| **Saves** | `feedback`, through the `submitFeedback` function |
-| **Button** | Send Feedback |
+| **User enters** | For one or more people: what worked well, what could help improve, or both. Their own name if they choose to add it, which applies to everything they send |
+| **Saves** | One `feedback` record per person, through the `submitFeedback` function |
+| **Button** | Send Feedback, once for everyone |
 | **Goes to** | Feedback recorded |
-| **If it fails** | Shows the reason and keeps the text, so they can try again |
+| **If it fails** | Says who it was sent for and who it wasn't. Only the unsent text stays, so they can try again |
+
+Evaluators and Table Topics speakers aren't here; they can only get votes.
 
 ### Vote
 
-One screen for each award: `best-speaker`, `best-evaluator` and `best-table-topics`.
+One screen for the whole meeting: Best Speaker, Best Evaluator and Best Table Topics
+Speaker are together.
 
 | | |
 |---|---|
-| **Shows** | The candidates, or "No candidates yet" |
+| **Shows** | The candidates for each award, or "No candidates yet" |
 | **Reads** | The current meeting |
-| **User enters** | One candidate |
-| **Saves** | `votes`, through the `submitVote` function, and a random token in the browser |
-| **Button** | Submit Vote |
-| **Goes to** | Vote submitted |
-| **If it fails** | Shows the reason and keeps the choice, so they can try again |
+| **User enters** | One person per award; any award can be skipped |
+| **Saves** | One `votes` record per award, through the `submitVote` function, and a random token in the browser |
+| **Button** | Submit Votes, once for all awards |
+| **Goes to** | Votes submitted |
+| **If it fails** | Says which awards were saved and which weren't, and keeps the choices |
 
-Voting again replaces the earlier vote from that browser.
+Voting again replaces the earlier vote for the awards chosen. Skipped awards don't change.
+
+If the meeting changes while someone is on either form, what they wrote or chose stays.
+It is kept only until the page is closed or refreshed, or the meeting is reset.
 
 ### Confirmations
 
-"Feedback recorded" and "Vote submitted" say thank you and link back to Home. They
+"Feedback recorded" and "Votes submitted" say thank you and link back to Home. They
 read and save nothing.
 
 ## Admin screens
@@ -198,4 +204,5 @@ loaded. Admins can't read saved feedback from other people.
 | Active / Inactive menu for a member | Active checkbox |
 | Feedback delivery status and Retry | Not built; feedback stays pending |
 | Reset is blocked while feedback is pending | Not blocked, because reset keeps the feedback |
-| Entered text is never lost | Kept if sending fails, but lost if an admin changes the meeting while someone is writing |
+| A separate feedback form for each person | One form for everyone in the meeting |
+| A separate ballot for each award | One form with the three awards |

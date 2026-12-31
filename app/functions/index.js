@@ -20,9 +20,8 @@ const ALLOWED_FIELDS = new Set([
   'requestId',
 ]);
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
-const RATE_LIMIT_MAX_REQUESTS = 60;
-// Higher than feedback: a whole club can share one Wi-Fi address and cast three votes each.
-const VOTE_RATE_LIMIT_MAX_REQUESTS = 300;
+// A whole club can share one Wi-Fi address. Feedback and votes are counted separately.
+const RATE_LIMIT_MAX_REQUESTS = 300;
 const MAX_REQUEST_BYTES = 16 * 1024;
 
 const VOTE_FIELDS = new Set([
@@ -146,20 +145,28 @@ function sha256(value) {
   return crypto.createHash('sha256').update(value).digest('hex');
 }
 
-function nextFeedbackRateLimit(snapshot) {
-  const now = Timestamp.now();
-  const saved = snapshot.exists ? snapshot.data() : {};
-  const windowStart = saved.windowStartAt?.toMillis?.();
-  const inWindow = typeof windowStart === 'number'
-    && now.toMillis() - windowStart < RATE_LIMIT_WINDOW_MS;
-  const count = (inWindow && typeof saved.count === 'number' ? saved.count : 0) + 1;
-  if (count > RATE_LIMIT_MAX_REQUESTS) {
-    throw submissionError('rate-limited', 'Too many feedback submissions. Please wait and retry.');
-  }
+// One counter per connection, type and 10-minute window. It is read before the
+// transaction and raised with increment(), so people sending at the same moment don't
+// block each other. A burst can pass the limit slightly, which is fine for an abuse limit.
+async function readRateLimit(firestore, clubId, type, ip) {
+  const windowStart = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
+  const reference = firestore.doc(
+    `clubs/${clubId}/feedbackRateLimits/${type}_${sha256(ip || 'unknown')}_${windowStart}`
+  );
+  const snapshot = await reference.get();
   return {
-    count,
-    windowStartAt: inWindow ? saved.windowStartAt : now,
-    expiresAt: Timestamp.fromMillis(now.toMillis() + RATE_LIMIT_WINDOW_MS),
+    check() {
+      if (snapshot.exists && snapshot.data().count >= RATE_LIMIT_MAX_REQUESTS) {
+        throw submissionError('rate-limited', 'Too many submissions from this connection. Please wait and retry.');
+      }
+    },
+    add(transaction) {
+      transaction.set(reference, {
+        count: FieldValue.increment(1),
+        windowStartAt: Timestamp.fromMillis(windowStart),
+        expiresAt: Timestamp.fromMillis(windowStart + RATE_LIMIT_WINDOW_MS),
+      }, { merge: true });
+    },
   };
 }
 
@@ -171,15 +178,12 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
   const feedbackId = `feedback_${requestHash}`;
   const feedbackRef = firestore.doc(`clubs/${input.clubId}/feedback/${feedbackId}`);
   const meetingRef = firestore.doc(`clubs/${input.clubId}/publicMeeting/current`);
-  const rateRef = firestore.doc(
-    `clubs/${input.clubId}/feedbackRateLimits/${sha256(ip || 'unknown')}`
-  );
+  const rateLimit = await readRateLimit(firestore, input.clubId, 'feedback', ip);
 
   return firestore.runTransaction(async (transaction) => {
-    const [feedbackSnapshot, meetingSnapshot, rateSnapshot] = await Promise.all([
+    const [feedbackSnapshot, meetingSnapshot] = await Promise.all([
       transaction.get(feedbackRef),
       transaction.get(meetingRef),
-      transaction.get(rateRef),
     ]);
     if (feedbackSnapshot.exists) {
       const saved = feedbackSnapshot.data();
@@ -229,7 +233,7 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       throw submissionError('ineligible-recipient', 'This recipient is not eligible for written feedback.');
     }
 
-    const rateLimit = nextFeedbackRateLimit(rateSnapshot);
+    rateLimit.check();
 
     transaction.set(feedbackRef, {
       clubId: input.clubId,
@@ -242,7 +246,7 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       createdAt: FieldValue.serverTimestamp(),
       deliveryStatus: 'pending',
     });
-    transaction.set(rateRef, rateLimit);
+    rateLimit.add(transaction);
     return { success: true, feedbackId, duplicate: false };
   });
 }
@@ -256,17 +260,7 @@ export async function processVote(payload, ip = 'unknown', firestore = db) {
   )}`;
   const voteRef = firestore.doc(`clubs/${input.clubId}/votes/${voteId}`);
   const meetingRef = firestore.doc(`clubs/${input.clubId}/publicMeeting/current`);
-  // One counter per connection and 10-minute window. It is read before the transaction
-  // and raised with increment(), so people voting at the same moment don't block each
-  // other. A burst can pass the limit slightly, which is fine for an abuse limit.
-  const windowStart = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
-  const rateRef = firestore.doc(
-    `clubs/${input.clubId}/feedbackRateLimits/vote_${sha256(ip || 'unknown')}_${windowStart}`
-  );
-  const rateSnapshot = await rateRef.get();
-  if (rateSnapshot.exists && rateSnapshot.data().count >= VOTE_RATE_LIMIT_MAX_REQUESTS) {
-    throw submissionError('rate-limited', 'Too many votes from this connection. Please wait and retry.');
-  }
+  const rateLimit = await readRateLimit(firestore, input.clubId, 'vote', ip);
 
   return firestore.runTransaction(async (transaction) => {
     const meetingSnapshot = await transaction.get(meetingRef);
@@ -284,16 +278,13 @@ export async function processVote(payload, ip = 'unknown', firestore = db) {
     if (!(meeting[list] || []).includes(referenceId)) {
       throw submissionError('ineligible-candidate', 'This person is no longer a candidate. Choose again.');
     }
+    rateLimit.check();
     transaction.set(voteRef, {
       meetingGeneration: input.meetingGeneration,
       category: input.category,
       participantId: input.participantId,
     });
-    transaction.set(rateRef, {
-      count: FieldValue.increment(1),
-      windowStartAt: Timestamp.fromMillis(windowStart),
-      expiresAt: Timestamp.fromMillis(windowStart + RATE_LIMIT_WINDOW_MS),
-    }, { merge: true });
+    rateLimit.add(transaction);
     return { success: true };
   });
 }
