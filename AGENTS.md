@@ -65,7 +65,7 @@ Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under 
 | `members/{id}` | Club admins read, create, update; no delete |
 | `publicMeeting/current` | Public read; club admins write |
 | `publicMeeting/current/participants/{id}` | Public read if in the current meeting; club admins write |
-| `feedback/`, `feedbackRequests/`, `feedbackRateLimits/` | None; only the function |
+| `feedback/`, `feedbackRateLimits/` | None; only the function |
 
 - `revision` goes up by 1 on every meeting change and prevents overwrites.
 - `meetingGeneration` goes up on reset and rejects feedback for an old meeting.

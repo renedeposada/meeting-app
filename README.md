@@ -256,8 +256,9 @@ The browser posts only a strict allowlist: club ID, meeting generation,
 recipient ID, feedback text, optional sender name, and a retry request ID.
 The function independently validates the club and payload, verifies that the
 meeting is Active, resolves recipient eligibility against the current public
-meeting, and writes inside a Firestore transaction. The same request ID is
-idempotent across retries. Direct public Firestore reads and writes to feedback
+meeting, and writes inside a Firestore transaction. The feedback
+document ID is derived from the request ID, so a retry finds the saved feedback
+instead of creating a copy. Direct public Firestore reads and writes to feedback
 are denied by `firestore.rules`; the Admin SDK bypass is available only to the
 trusted server endpoint.
 
@@ -266,15 +267,14 @@ recipient checks, distributed Firestore rate limiting, and duplicate-request
 handling. A new submission is limited to 60 accepted requests per 10-minute
 window per club and an IP-derived SHA-256 identifier. The identifier is not
 the raw IP and is stored only in short-lived rate-limit documents. Retrying the
-same valid request ID bypasses the rate counter and reuses the original
-transactional result. Separate submissions may still use separate secure request
+same valid request ID bypasses the rate counter and returns the feedback already
+saved. Separate submissions may still use separate secure request
 IDs.
 
 The 60-request limit leaves room for normal activity and shared Wi-Fi/public-IP
 use. It is not a promise of perfect anonymous abuse prevention, and it does not
-add attendee accounts or persistent attendee identities. Idempotency requests
-expire after 24 hours and rate-limit documents expire after 10 minutes.
-Configure Firestore TTL for `clubs/*/feedbackRequests/*/expiresAt` and
+add attendee accounts or persistent attendee identities. Rate-limit
+documents expire after 10 minutes. Configure Firestore TTL for
 `clubs/*/feedbackRateLimits/*/expiresAt` in Firebase Console before deployment.
 The TTL policy and field names must match; TTL does not delete feedback.
 
@@ -305,8 +305,7 @@ before emulator and browser testing; the remaining anonymous abuse risk should
 be documented and accepted or mitigated through App Check at deployment.
 
 Finish Meeting closes submissions and preserves feedback. Reset does not delete
-feedback or idempotency/rate records; TTL cleanup applies only to temporary
-control records. Feedback becomes eligible for cleanup only after a later
+feedback or rate-limit records; TTL cleanup applies only to rate-limit records. Feedback becomes eligible for cleanup only after a later
 delivery phase confirms actual delivery; there is no permanent feedback archive
 or history UI.
 
@@ -366,7 +365,6 @@ or service-account keys in GitHub Pages JavaScript.
 
 Before deployment, configure Firestore TTL in Firebase Console for:
 
-- `clubs/{clubId}/feedbackRequests/{requestId}.expiresAt`
 - `clubs/{clubId}/feedbackRateLimits/{rateLimitId}.expiresAt`
 
 If a future production origin is needed, set the

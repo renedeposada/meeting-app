@@ -99,13 +99,22 @@ test('backend persists once for retries and rejects stale or finished meetings',
   assert.equal(retry.duplicate, true);
   assert.equal(writes.filter(([path]) => path.includes('/feedback/')).length, 1);
   const feedbackWrite = writes.find(([path]) => path.includes('/feedback/'));
-  const requestWrite = writes.find(([path]) => path.includes('/feedbackRequests/'));
   assert.equal(feedbackWrite[1].memberId, 'speaker-1');
   assert.equal(feedbackWrite[1].role, 'Prepared Speaker');
   assert.equal('recipientId' in feedbackWrite[1], false);
   assert.equal(feedbackWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
-  assert.equal(requestWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
-  assert.equal(typeof requestWrite[1].expiresAt.toMillis, 'function');
+  assert.equal(retry.feedbackId, first.feedbackId);
+  assert.equal(feedbackWrite[0], `clubs/doral/feedback/${first.feedbackId}`);
+  assert.deepEqual(
+    [...new Set(writes.map(([path]) => path.split('/')[2]))].sort(),
+    ['feedback', 'feedbackRateLimits']
+  );
+  for (const change of [{ recipientId: 'member:someone-else' }, { senderName: 'Ana' }, { improvement: 'Slow down.' }]) {
+    await assert.rejects(
+      processSubmission(validPayload(change), 'test-retry-ip', firestore),
+      (error) => error.code === 'invalid-request'
+    );
+  }
 
   await assert.rejects(
     processSubmission(validPayload({ meetingGeneration: 2 }), 'test-stale-ip', firestore),

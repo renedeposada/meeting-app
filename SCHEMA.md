@@ -5,7 +5,7 @@ What data the app keeps, its shape, and who can read or change it.
 > Update this file in the same commit as any change to a data shape or rule.
 > The code is the source of truth: [firestore.rules](firestore.rules) for admins,
 > members, meetings and participants; [submitFeedback](app/functions/index.js)
-> for feedback and its control records; [state.js](app/public/state.js) for votes.
+> for feedback and its rate limit; [state.js](app/public/state.js) for votes.
 
 ## Overview
 
@@ -19,12 +19,10 @@ erDiagram
     CLUB ||--o{ MEMBER : "members/{memberId}"
     CLUB ||--o| MEETING : "publicMeeting/current"
     CLUB ||--o{ FEEDBACK : "feedback/{feedbackId}"
-    CLUB ||--o{ FEEDBACK_REQUEST : "feedbackRequests/{hash}"
     CLUB ||--o{ RATE_LIMIT : "feedbackRateLimits/{ipHash}"
     MEETING ||--o{ PARTICIPANT : "participants/{id}"
     MEMBER |o--o{ PARTICIPANT : "takes a role as"
     MEMBER ||--o{ FEEDBACK : "receives"
-    FEEDBACK ||--o| FEEDBACK_REQUEST : "has a receipt for 24 hours"
 
     ADMIN {
         active boolean "must be true"
@@ -66,13 +64,6 @@ erDiagram
         createdAt timestamp
         deliveryStatus string "always pending today"
     }
-    FEEDBACK_REQUEST {
-        feedbackId string
-        meetingGeneration integer
-        payloadHash string
-        createdAt timestamp
-        expiresAt timestamp "after 24 hours"
-    }
     RATE_LIMIT {
         count integer "max 60 per window"
         windowStartAt timestamp
@@ -99,7 +90,7 @@ flowchart LR
     end
     subgraph Server["Closed to every browser"]
         Feedback[(feedback)]
-        Control[("feedbackRequests<br/>feedbackRateLimits")]
+        Limits[(feedbackRateLimits)]
     end
 
     Attendee -->|read| Meeting
@@ -108,8 +99,8 @@ flowchart LR
     Admin -->|read, create, update| Members
     Admin -->|read, write| Meeting
     Function -->|read| Meeting
-    Function -->|write| Feedback
-    Function -->|read, write| Control
+    Function -->|read, write| Feedback
+    Function -->|read, write| Limits
 ```
 
 | Data | Read | Create | Update | Delete |
@@ -118,8 +109,7 @@ flowchart LR
 | `members` | Club admin | Club admin | Club admin | Nobody |
 | `publicMeeting/current` | Everyone | Club admin | Club admin | Nobody |
 | `participants` | Everyone, if in the current meeting | Club admin | Club admin | Club admin, once out of the meeting |
-| `feedback` | Nobody | Function | Nobody | Nobody |
-| `feedbackRequests` | Function | Function | Nobody | Automatic expiry |
+| `feedback` | Function | Function | Nobody | Nobody |
 | `feedbackRateLimits` | Function | Function | Function | Automatic expiry |
 
 - A **club admin** has a record in that club with `active: true` and `role: "admin"`.
@@ -197,6 +187,8 @@ flowchart TD
   clears the meeting's lists.
 - Older feedback may have `recipientId`, a participant document ID that ends with
   the member ID, instead of `memberId` and `role`.
+- The document ID is made from the form's request ID, so pressing Send again
+  finds the saved feedback instead of adding a copy.
 - At least one of `positive` or `improvement` must be filled in.
 - `senderName` is `null` unless the attendee adds it; it is never verified.
 - Reset does not delete feedback.

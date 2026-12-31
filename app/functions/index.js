@@ -20,7 +20,6 @@ const ALLOWED_FIELDS = new Set([
 ]);
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 60;
-const RETRY_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_REQUEST_BYTES = 16 * 1024;
 
 const PUBLIC_ERRORS = new Map([
@@ -102,22 +101,14 @@ function submissionError(code, message) {
 
 export async function processSubmission(payload, ip = 'unknown', firestore = db) {
   const input = validateSubmission(payload);
+  const memberId = input.recipientId.slice('member:'.length);
+  // The ID comes from the form's request ID, so a retry finds the saved feedback.
   const requestHash = crypto
     .createHash('sha256')
     .update(`${input.clubId}:${input.meetingGeneration}:${input.requestId}`)
     .digest('hex');
-  const payloadHash = crypto
-    .createHash('sha256')
-    .update(JSON.stringify({
-      meetingGeneration: input.meetingGeneration,
-      recipientId: input.recipientId,
-      positive: input.positive,
-      improvement: input.improvement,
-      senderName: input.senderName,
-    }))
-    .digest('hex');
-  const requestRef = firestore
-    .doc(`clubs/${input.clubId}/feedbackRequests/${requestHash}`);
+  const feedbackId = `feedback_${requestHash}`;
+  const feedbackRef = firestore.doc(`clubs/${input.clubId}/feedback/${feedbackId}`);
   const meetingRef = firestore.doc(`clubs/${input.clubId}/publicMeeting/current`);
   const ipHash = crypto.createHash('sha256')
     .update(ip || 'unknown')
@@ -127,21 +118,18 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
   );
 
   return firestore.runTransaction(async (transaction) => {
-    const [requestSnapshot, meetingSnapshot, rateSnapshot] = await Promise.all([
-      transaction.get(requestRef),
+    const [feedbackSnapshot, meetingSnapshot, rateSnapshot] = await Promise.all([
+      transaction.get(feedbackRef),
       transaction.get(meetingRef),
       transaction.get(rateRef),
     ]);
-    if (requestSnapshot.exists) {
-      const previous = requestSnapshot.data();
-      if (previous.feedbackId
-          && previous.payloadHash === payloadHash
-          && previous.meetingGeneration === input.meetingGeneration) {
-        return {
-          success: true,
-          feedbackId: previous.feedbackId,
-          duplicate: true,
-        };
+    if (feedbackSnapshot.exists) {
+      const saved = feedbackSnapshot.data();
+      if (saved.memberId === memberId
+          && saved.positive === input.positive
+          && saved.improvement === input.improvement
+          && saved.senderName === input.senderName) {
+        return { success: true, feedbackId, duplicate: true };
       }
       throw submissionError('invalid-request', 'This retry identifier belongs to another submission.');
     }
@@ -197,30 +185,16 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       throw submissionError('rate-limited', 'Too many feedback submissions. Please wait and retry.');
     }
 
-    const feedbackId = `feedback_${crypto.randomBytes(18).toString('hex')}`;
-    const feedbackRef = firestore.doc(
-      `clubs/${input.clubId}/feedback/${feedbackId}`
-    );
-    const retryExpiresAt = Timestamp.fromMillis(
-      now.toMillis() + RETRY_RETENTION_MS
-    );
     transaction.set(feedbackRef, {
       clubId: input.clubId,
       meetingGeneration: input.meetingGeneration,
-      memberId: input.recipientId.slice('member:'.length),
+      memberId,
       role: recipientRole,
       positive: input.positive,
       improvement: input.improvement,
       senderName: input.senderName,
       createdAt: FieldValue.serverTimestamp(),
       deliveryStatus: 'pending',
-    });
-    transaction.set(requestRef, {
-      feedbackId,
-      meetingGeneration: input.meetingGeneration,
-      payloadHash,
-      createdAt: FieldValue.serverTimestamp(),
-      expiresAt: retryExpiresAt,
     });
     transaction.set(rateRef, {
       count: rateCount,
