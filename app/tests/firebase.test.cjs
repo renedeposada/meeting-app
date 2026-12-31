@@ -70,7 +70,7 @@ test('Firebase bootstrap uses the deployed feedback endpoint by default', () => 
   };
   const { context } = loadFirebaseBootstrap(firebase);
 
-  assert.equal(context.window.firebaseServices.feedbackMode, 'deployed');
+  assert.equal(context.window.firebaseServices.mode, 'cloud');
   assert.equal(
     context.window.firebaseServices.feedbackEndpoint,
     'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback'
@@ -81,58 +81,43 @@ test('Firebase bootstrap uses the deployed feedback endpoint by default', () => 
   );
 });
 
-test('Firebase bootstrap supports explicit Emulator feedback mode', () => {
-  const app = { name: 'default', options: {} };
+function loadWithAddress(location) {
+  const connected = [];
   const firebase = {
     apps: [],
     initializeApp(config) {
-      app.options = config;
+      const app = { name: '[DEFAULT]', options: config };
       firebase.apps.push(app);
       return app;
     },
-    auth: () => ({ service: 'auth' }),
-    firestore: () => ({ service: 'firestore' }),
+    auth: () => ({ useEmulator: (url) => connected.push(url) }),
+    firestore: () => ({ useEmulator: (host, port) => connected.push(`${host}:${port}`) }),
   };
-  const { context } = loadFirebaseBootstrap(firebase, [], {
-    firebaseServices: { feedbackMode: 'emulator' },
-  });
+  const { context } = loadFirebaseBootstrap(firebase, [], { location });
+  return { services: context.window.firebaseServices, connected };
+}
 
-  assert.equal(context.window.firebaseServices.feedbackMode, 'emulator');
-  assert.equal(
-    context.window.firebaseServices.feedbackEndpoint,
-    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
-  );
-  assert.equal(
-    context.window.firebaseServices.voteEndpoint,
-    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitVote'
-  );
+test('emulator mode sends sign-in, database and functions to this computer', () => {
+  const { services, connected } = loadWithAddress({ hostname: 'localhost', search: '?emulator=true' });
+  assert.equal(services.mode, 'emulator');
+  assert.deepEqual(connected, ['http://127.0.0.1:9099', '127.0.0.1:8080']);
+  assert.equal(services.feedbackEndpoint, 'http://127.0.0.1:5001/demo-meeting-companion/us-central1/submitFeedback');
+  assert.equal(services.voteEndpoint, 'http://127.0.0.1:5001/demo-meeting-companion/us-central1/submitVote');
+  // Nothing may point at the real project, even if an emulator is not running.
+  assert.doesNotMatch(JSON.stringify([services.projectId, services.app.options]), /tm-meeting-companion/);
 });
 
-test('Firebase bootstrap supports explicit Emulator mode query parameter', () => {
-  const app = { name: 'default', options: {} };
-  const firebase = {
-    apps: [],
-    initializeApp(config) {
-      app.options = config;
-      firebase.apps.push(app);
-      return app;
-    },
-    auth: () => ({ service: 'auth' }),
-    firestore: () => ({ service: 'firestore' }),
-  };
-  const { context } = loadFirebaseBootstrap(firebase, [], {
-    location: { hostname: 'example.app.github.dev', search: '?feedbackMode=emulator' },
-  });
-
-  assert.equal(context.window.firebaseServices.feedbackMode, 'emulator');
-  assert.equal(
-    context.window.firebaseServices.feedbackEndpoint,
-    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
-  );
-  assert.equal(
-    context.window.firebaseServices.voteEndpoint,
-    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitVote'
-  );
+test('emulator mode cannot be turned on from the public website', () => {
+  for (const location of [
+    { hostname: 'renedeposada.github.io', search: '?emulator=true' },
+    { hostname: 'localhost.example.com', search: '?emulator=true' },
+    { hostname: 'localhost', search: '?emulator=false' },
+  ]) {
+    const { services, connected } = loadWithAddress(location);
+    assert.equal(services.mode, 'cloud');
+    assert.equal(services.projectId, 'tm-meeting-companion-dev');
+    assert.deepEqual(connected, []);
+  }
 });
 
 test('Firebase bootstrap does not block the prototype when the SDK is unavailable', () => {

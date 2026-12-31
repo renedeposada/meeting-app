@@ -34,7 +34,7 @@ planning/            Intended product, not what is built
 
 | File | Purpose |
 |---|---|
-| [firebase.js](app/public/firebase.js) | Connects to Firebase and sets the function addresses |
+| [firebase.js](app/public/firebase.js) | Connects to Firebase, or to the local emulators in test mode |
 | [adminAuth.js](app/public/adminAuth.js) | Google sign-in and the admin check |
 | [memberService.js](app/public/memberService.js) | Reads and saves members, for admins |
 | [meetingService.js](app/public/meetingService.js) | Reads the current meeting; admins save setup, status and winners |
@@ -83,6 +83,8 @@ planning/            Intended product, not what is built
 | [screens.test.cjs](app/tests/screens.test.cjs) | `SCREEN.md` lists every screen and button |
 | [state.test.cjs](app/tests/state.test.cjs) | State, vote counts and winners |
 | [voting.test.cjs](app/tests/voting.test.cjs) | Voting, in the browser and the function |
+| [localApp.js](app/scripts/localApp.js) | Serves the app for `npm run emulators` |
+| [seedEmulators.js](app/scripts/seedEmulators.js) | Invented accounts, members and meeting for the emulators |
 | [syncAgents.js](app/scripts/syncAgents.js) | Copies `AGENTS.md` to the Copilot file |
 | [package.json](app/package.json) | Commands and test dependencies |
 | [package-lock.json](app/package-lock.json) | Exact dependency versions; generated |

@@ -39,7 +39,7 @@ When documents disagree, trust the code, then this file, then `README.md`.
 | Admin view of feedback | **Partial:** shows only the current browser session |
 | Feedback emails | Not built; feedback stays `deliveryStatus: "pending"` |
 | More than one club | Data is separated by club, but `clubId` is fixed to `doral` |
-| Full local emulator mode | Not built; the page always uses cloud Auth and Firestore |
+| Full local test mode | Built: `npm run emulators`, with sample data |
 
 ## Architecture
 
@@ -106,13 +106,15 @@ Best Table Topics Speaker. Show ties; don't break them.
 
 ```bash
 python3 -m http.server 8000        # from the repo root: http://localhost:8000
+cd app && npm ci --prefix functions && npm ci   # once after cloning
 cd app && npm test                 # unit tests
-cd app && npm run test:rules       # rules tests; needs npm install and Java
+cd app && npm run test:rules       # rules tests; needs Java
+cd app && npm run emulators        # whole app on local emulators: http://localhost:8001
 cd app && npm run sync:agents      # after every change to AGENTS.md
 ```
 
 The local page uses the **shared** cloud project `tm-meeting-companion-dev`:
-admin changes are real, and so are feedback and votes unless `?feedbackMode=emulator` is set.
+admin changes, feedback and votes are real. Use `npm run emulators` to test.
 
 ## Deployment
 

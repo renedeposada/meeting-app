@@ -28,7 +28,8 @@ python3 -m http.server 8000
 Open [http://localhost:8000](http://localhost:8000).
 
 > **The local page uses the shared cloud project `tm-meeting-companion-dev`.**
-> Admin changes, votes and feedback are real.
+> Admin changes, votes and feedback are real. To try things safely, use
+> [local test mode](#test-the-whole-app-locally) instead.
 
 To check the connection, type `firebaseServices` in the browser console: the three
 values in `status` should be `true`.
@@ -83,29 +84,38 @@ You need Node.js, and Java for the rules tests. From `app/`:
 
 | Command | What it does |
 |---|---|
-| `npm install` | Installs the test tools; needed for the rules tests |
+| `npm ci --prefix functions` | Installs the functions' libraries; needed once, before `npm test` |
+| `npm ci` | Installs the Firebase CLI and test tools; needed once, before the rules tests |
 | `npm test` | Unit tests, plus the `MAP.md`, `SCREEN.md` and `AGENTS.md` checks |
 | `npm run test:rules` | Tests `firestore.rules` in a local emulator |
 
 Tests never touch the cloud project. Never put real names, emails or UIDs in the
 repository.
 
-### Run the functions locally
+### Test the whole app locally
 
-Needs the Firebase CLI, Node.js 22 and Java. From the repository root:
-
-```bash
-npm install --prefix app/functions
-```
+Do both installs above first. From `app/`:
 
 ```bash
-firebase emulators:start --project tm-meeting-companion-dev
+npm run emulators
 ```
 
-Then open the page with `?feedbackMode=emulator`. Feedback and votes go to the
-local functions, but sign-in and the meeting still come from the cloud. The local
-functions look for the meeting in the local database, which starts empty, so they
-reject everything until you create a matching meeting there.
+Then open [http://localhost:8001](http://localhost:8001). Sign-in, the database, the
+rules and the functions all run on your computer with invented data, so nothing
+reaches the cloud project. A yellow bar confirms that you are in local test mode.
+
+- **Admin:** press **Sign in with Google** and choose **Local Admin**. Choose **Not An
+  Admin** to see what other accounts get.
+- **Meeting:** it starts Ready, with every role assigned. Press **Start meeting**.
+- **More voters:** each browser is one voter. Use a private window or another browser.
+- **See the data:** open [http://localhost:4000/firestore](http://localhost:4000/firestore).
+- **Stop:** press Ctrl+C. Everything is erased, and the next start is clean.
+
+You need internet for the first start, to load the page and to sign in, because some
+libraries are downloaded. Production uses Node.js 22; other versions show a warning.
+The real Google sign-in window and the cloud project's settings can't be tested here.
+
+`npm run test:rules` can't run at the same time, because it uses the same port.
 
 ## Deployment
 

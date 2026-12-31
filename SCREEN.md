@@ -57,6 +57,9 @@ Every admin screen has the same menu, so an admin can go from any of them to any
 
 Opening a closed screen shows Home instead.
 
+In [local test mode](README.md#test-the-whole-app-locally), every screen has a yellow
+bar on top: "Local test mode: nothing is saved online".
+
 ## Attendee screens
 
 Nobody signs in. These screens never show emails, vote counts or other people's feedback.

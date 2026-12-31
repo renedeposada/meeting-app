@@ -66,6 +66,12 @@ class MeetingCompanionApp {
   start() {
     if (this.started) return;
     this.started = true;
+    if (window.firebaseServices?.mode === 'emulator') {
+      this.appElement.insertAdjacentHTML(
+        'beforebegin',
+        '<p class="local-mode" role="note">Local test mode: nothing is saved online</p>'
+      );
+    }
     this.subscribeToMeeting(true);
     // Initial render
     this.render();
