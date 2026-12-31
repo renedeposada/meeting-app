@@ -11,6 +11,9 @@
 > commit**, both diagrams and tables. This covers fields, types, limits, access
 > and checks in `firestore.rules`, `app/functions/index.js`, the services or votes.
 
+> **IMPORTANT: when you add, move, rename or delete a file, update `MAP.md` in the
+> same commit.** `npm test` fails if a file is missing or a link is broken.
+
 Mobile-first web app that helps a Toastmasters club run its meetings: attendees
 vote and send written feedback from their phones, and an admin sets up and
 controls the meeting. Doral Toastmasters is the first club.
@@ -49,14 +52,7 @@ feedbackService -> submitFeedback function -> Firestore (Admin SDK, bypasses rul
 voteService -> submitVote function -> Firestore; admins read votes directly
 ```
 
-| Path | Purpose |
-|---|---|
-| `index.html` | Entry point; loads scripts in dependency order |
-| `app/public/` | Frontend: services, state, router, `pages/` |
-| `app/functions/index.js` | `submitFeedback` and `submitVote`, the only backend code |
-| `app/tests/` | Unit tests and Firestore rules tests |
-| `firestore.rules` | Access control and schema checks |
-| `firebase.json` | Rules, function and emulator configuration |
+`MAP.md` lists every file and its purpose.
 
 ## Data
 
@@ -123,7 +119,8 @@ admin changes are real, and so are feedback and votes unless `?feedbackMode=emul
 
 ## More detail
 
+- `MAP.md`: where everything is and what each file does
 - `SCHEMA.md`: data types, access and rules, with diagrams
-- `README.md`: setup, Firebase, feedback and deployment
+- `README.md`: setup, using the app, admin access, tests and deployment
 - `planning/TM-meeting-PRD.md`: product requirements and acceptance criteria
 - `planning/TM-meeting-wireframes.md`: screen layouts
