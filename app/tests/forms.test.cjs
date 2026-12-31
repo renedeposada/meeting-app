@@ -122,27 +122,43 @@ test('feedback form rejects an unknown recipient before submission', async () =>
   assert.match(message.textContent, /not eligible/);
 });
 
-test('voting form enables submission and records the selected candidate', () => {
-  const selected = { value: 'member-1' };
+function votingHarness(submit) {
+  const selected = { value: 'member:member-1' };
   const elements = {
     votingForm: element({ querySelector: () => selected }),
-    submitBtn: element({ disabled: true }),
+    submitBtn: element({ disabled: true, textContent: 'Submit Vote' }),
+    voteMessage: element({ textContent: '' }),
   };
-  let submitted;
   const context = loadPage('votingPage.js', elements, {
-    state: {
-      meeting: { status: 'active' },
-      meetingSyncStatus: 'loaded',
-      submitVote: (...args) => { submitted = args; },
-    },
+    state: { meeting: { status: 'active' }, meetingSyncStatus: 'loaded', meetingGeneration: 4 },
     router: { pageParams: { categoryId: 'best-speaker' } },
+    voteService: { submit },
   });
   context.attachVotingEvents();
+  return { context, elements };
+}
+
+test('voting form sends the selected candidate and confirms only after it is saved', async () => {
+  let submitted;
+  const { context, elements } = votingHarness(async (vote) => { submitted = vote; });
   elements.votingForm.dispatch('change');
   assert.equal(elements.submitBtn.disabled, false);
-  elements.votingForm.dispatch('submit');
-  assert.deepEqual(submitted, ['best-speaker', 'member-1']);
+  const pending = elements.votingForm.dispatch('submit');
+  assert.equal(elements.submitBtn.disabled, true);
+  assert.equal(context.window.location.hash, '');
+  await pending;
+  assert.deepEqual({ ...submitted }, {
+    category: 'best-speaker', participantId: 'member:member-1', meetingGeneration: 4,
+  });
   assert.equal(context.window.location.hash, 'vote-confirmation');
+});
+
+test('a failed vote shows the reason and can be retried', async () => {
+  const { context, elements } = votingHarness(async () => { throw new Error('Voting is closed.'); });
+  await elements.votingForm.dispatch('submit');
+  assert.equal(elements.voteMessage.textContent, 'Voting is closed.');
+  assert.equal(elements.submitBtn.disabled, false);
+  assert.equal(context.window.location.hash, '');
 });
 
 test('Google sign-in button invokes Firebase authentication', async () => {

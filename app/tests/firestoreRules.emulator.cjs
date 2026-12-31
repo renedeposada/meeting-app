@@ -497,6 +497,30 @@ test('meeting rules accept maximum participant counts through update and reset',
   )));
   assert.equal(publicSpeaker.data().meetingRevision, 2);
 
+  // Finish, then save the largest possible tie in every award.
+  for (const [revision, changes] of [
+    [3, { status: 'finished', bestSpeaker: null, bestEvaluator: null, bestTableTopics: null }],
+    [4, {
+      bestSpeaker: maximumMeeting.preparedSpeakers,
+      bestEvaluator: evaluators,
+      bestTableTopics: tableTopicsReferences,
+    }],
+  ]) {
+    await assertSucceeds(runTransaction(firestore, async (transaction) => {
+      await transaction.get(reference);
+      transaction.update(reference, { ...changes, revision, updatedAt: serverTimestamp() });
+      participantDocuments.forEach(({ referenceId, data }) => {
+        transaction.set(
+          doc(firestore, `clubs/doral/publicMeeting/current/participants/${referenceId}`),
+          { ...data, meetingRevision: revision }
+        );
+      });
+    }));
+  }
+  assert.equal((await assertSucceeds(getDoc(doc(
+    attendeeDb, 'clubs/doral/publicMeeting/current'
+  )))).data().bestEvaluator.length, 10);
+
   await assertSucceeds(runTransaction(firestore, async (transaction) => {
     const snapshot = await transaction.get(reference);
     transaction.update(reference, {
@@ -507,7 +531,11 @@ test('meeting rules accept maximum participant counts through update and reset',
         generalEvaluator: null,
         evaluators: [],
         tableTopicsParticipants: [],
-        revision: 3,
+        bestSpeaker: null,
+        bestEvaluator: null,
+        bestTableTopics: null,
+        revision: 5,
+        meetingGeneration: 2,
       }),
       updatedAt: serverTimestamp(),
     });
@@ -516,7 +544,7 @@ test('meeting rules accept maximum participant counts through update and reset',
         doc(firestore, `clubs/doral/publicMeeting/current/participants/${referenceId}`)
       );
     });
-    assert.equal(snapshot.data().revision, 2);
+    assert.equal(snapshot.data().revision, 4);
   }));
   await assertFails(getDoc(doc(
     attendeeDb,
@@ -601,6 +629,56 @@ test('older participant records with meetingRole stay readable until rewritten',
   assert.equal('meetingRole' in rewritten.data(), false);
 });
 
+test('winner slots open only after the meeting finishes and cannot be changed', async () => {
+  const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
+  const reference = doc(firestore, 'clubs/doral/publicMeeting/current');
+  const speaker = 'participant_prepared_speaker_member_test-speaker';
+  const update = (revision, changes) => updateDoc(reference, {
+    ...changes, revision, updatedAt: serverTimestamp(),
+  });
+
+  await assertFails(setPublicMeeting(firestore, publicMeeting({ bestSpeaker: [speaker] })));
+  await assertSucceeds(setPublicMeeting(firestore, publicMeeting({
+    status: 'active', bestSpeaker: null, bestEvaluator: null, bestTableTopics: null,
+  })));
+  await assertFails(update(2, { bestSpeaker: [speaker] }));
+  await assertFails(update(2, { bestSpeaker: [] }));
+  await assertSucceeds(update(2, { status: 'finished' }));
+
+  await assertFails(update(3, { bestSpeaker: ['participant_evaluator_member_test-evaluator'] }));
+  await assertFails(update(3, { bestSpeaker: speaker }));
+  await assertFails(update(3, { bestSpeaker: [speaker, speaker] }));
+  await assertSucceeds(update(3, {
+    bestSpeaker: [speaker],
+    bestEvaluator: [],
+    bestTableTopics: ['participant_table_topics_speaker_guest_test-guest'],
+  }));
+  await assertFails(update(4, { bestSpeaker: [] }));
+  await assertFails(update(4, { bestSpeaker: null }));
+  await assertFails(update(4, { status: 'active' }));
+});
+
+test('only the club Admin reads votes and no browser writes them', async () => {
+  const votePath = 'clubs/doral/votes/vote_test';
+  const vote = { meetingGeneration: 1, category: 'best-speaker', participantId: 'member:test-speaker' };
+  await testEnvironment.withSecurityRulesDisabled((context) => (
+    setDoc(doc(context.firestore(), votePath), vote)
+  ));
+  const admin = testEnvironment.authenticatedContext('active-admin').firestore();
+  await assertSucceeds(getDocs(collection(admin, 'clubs/doral/votes')));
+  await assertFails(getDocs(collection(admin, 'clubs/another-club/votes')));
+  await assertFails(setDoc(doc(admin, 'clubs/doral/votes/vote_forged'), vote));
+  await assertFails(deleteDoc(doc(admin, votePath)));
+  for (const context of [
+    testEnvironment.unauthenticatedContext(),
+    testEnvironment.authenticatedContext('inactive-admin'),
+  ]) {
+    await assertFails(getDoc(doc(context.firestore(), votePath)));
+    await assertFails(getDocs(collection(context.firestore(), 'clubs/doral/votes')));
+    await assertFails(setDoc(doc(context.firestore(), 'clubs/doral/votes/vote_forged'), vote));
+  }
+});
+
 test('members can hold every role and guests only Table Topics', async () => {
   const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
   const member = (roleKey) => publicParticipant(
@@ -637,6 +715,12 @@ test('meeting rules reject private fields and invalid public participant referen
     publicMeeting({ email: 'private@example.invalid' }),
     publicMeeting({ toastmaster: 'invalid_reference' }),
     publicMeeting({ status: 'scheduled' }),
+    publicMeeting({ evaluators: ['participant_evaluator_member_one', 'invalid_reference'] }),
+    publicMeeting({ evaluators: ['participant_evaluator_member_one,participant_evaluator_member_two'] }),
+    publicMeeting({ evaluators: ['participant_evaluator_member_one', ''] }),
+    publicMeeting({ evaluators: ['participant_evaluator_member_one', 7] }),
+    publicMeeting({ evaluators: ['participant_evaluator_member_one', null] }),
+    publicMeeting({ evaluators: 'participant_evaluator_member_one' }),
     publicMeeting({ revision: 2 }),
     publicMeeting({
       preparedSpeakers: [

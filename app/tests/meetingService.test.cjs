@@ -235,6 +235,45 @@ test('older participant records that still store meetingRole load normally', asy
   assert.equal('meetingRole' in harness.documents.get(speakerPath), false);
 });
 
+test('winner slots stay null until the meeting finishes, then round-trip as references', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ status: 'active' }) });
+  const currentPath = 'clubs/doral/publicMeeting/current';
+  const winners = { bestSpeaker: ['member:member-speaker-1'], bestEvaluator: [], bestTableTopics: ['guest:guest-local-1'] };
+  const active = await harness.service.loadCurrentMeeting();
+  assert.equal(active.meeting.bestSpeaker, null);
+  await assert.rejects(
+    harness.service.saveWinners(winners, 1, active.meeting),
+    (error) => error.code === 'invalid-meeting'
+  );
+
+  const finished = await harness.service.updateStatus('finished', 1, active.meeting);
+  assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
+  await harness.service.saveWinners(winners, 2, finished.meeting);
+  const stored = harness.documents.get(currentPath);
+  assert.deepEqual([...stored.bestSpeaker], ['participant_prepared_speaker_member_member-speaker-1']);
+  assert.equal(stored.bestEvaluator.length, 0);
+  assert.deepEqual([...stored.bestTableTopics], ['participant_table_topics_speaker_guest_guest-local-1']);
+
+  const loaded = await harness.service.loadCurrentMeeting();
+  assert.deepEqual([...loaded.meeting.bestSpeaker], winners.bestSpeaker);
+  assert.deepEqual([...loaded.meeting.bestTableTopics], winners.bestTableTopics);
+  assert.throws(
+    () => harness.service.saveConfiguration({ ...loaded.meeting, preparedSpeakers: [] }, 3, loaded.meeting),
+    /must keep their role/
+  );
+
+  await harness.service.resetMeeting(3, loaded.meeting);
+  assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
+  assert.equal(harness.documents.get(currentPath).meetingGeneration, 2);
+});
+
+test('saving without changes keeps the meeting generation', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ meetingGeneration: 3 }) });
+  const result = await harness.service.saveConfiguration(meeting(), 1, meeting());
+  assert.equal(result.revision, 1);
+  assert.equal(result.meetingGeneration, 3);
+});
+
 test('missing current meeting produces an empty Ready configuration', async () => {
   const harness = createHarness();
   let received;
@@ -258,6 +297,9 @@ test('meeting writes use an explicit public allowlist and namespace participant 
 
   assert.equal(result.revision, 1);
   assert.deepEqual(Object.keys(document).sort(), [
+    'bestEvaluator',
+    'bestSpeaker',
+    'bestTableTopics',
     'evaluators',
     'generalEvaluator',
     'meetingGeneration',

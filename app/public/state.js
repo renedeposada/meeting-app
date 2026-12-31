@@ -23,7 +23,6 @@ class AppState {
     this.meetingExists = true;
     this.feedback = [];
     this.votes = [];
-    this.userVoted = {};
     this.currentPage = 'home';
     this.pageParams = {};
     this.nextId = 0;
@@ -41,6 +40,9 @@ class AppState {
         generalEvaluator: null,
         evaluators: [],
         tableTopicsParticipants: [],
+        bestSpeaker: null,
+        bestEvaluator: null,
+        bestTableTopics: null,
       };
       this.meetingRevision = 0;
       this.meetingGeneration = 0;
@@ -57,6 +59,9 @@ class AppState {
       generalEvaluator: snapshot.meeting.generalEvaluator,
       evaluators: snapshot.meeting.evaluators,
       tableTopicsParticipants: snapshot.meeting.tableTopicsParticipants,
+      bestSpeaker: snapshot.meeting.bestSpeaker ?? null,
+      bestEvaluator: snapshot.meeting.bestEvaluator ?? null,
+      bestTableTopics: snapshot.meeting.bestTableTopics ?? null,
     });
     this.meetingRevision = snapshot.revision;
     this.meetingGeneration = snapshot.meetingGeneration || 0;
@@ -87,18 +92,6 @@ class AppState {
     });
   }
 
-  submitVote(categoryId, candidateId) {
-    const category = this.getVotingCategories().find((item) => item.id === categoryId);
-    this.votes.push({
-      id: Date.now(),
-      categoryId,
-      candidateId,
-      candidateName: category?.candidates.find((candidate) => candidate.id === candidateId)?.name,
-      timestamp: new Date(),
-    });
-    this.userVoted[categoryId] = true;
-  }
-
   startMeeting() {
     this.meeting.status = 'active';
   }
@@ -117,48 +110,41 @@ class AppState {
       generalEvaluator: null,
       evaluators: [],
       tableTopicsParticipants: [],
+      bestSpeaker: null,
+      bestEvaluator: null,
+      bestTableTopics: null,
     };
     this.feedback = [];
     this.votes = [];
-    this.userVoted = {};
   }
 
   clearLocalActivity() {
     this.feedback = [];
     this.votes = [];
-    this.userVoted = {};
   }
 
+  // state.votes holds the current meeting's votes, loaded only for admins.
   getVoteResults() {
-    const results = {};
-    this.getVotingCategories().forEach((category) => {
-      const categoryVotes = this.votes.filter((v) => v.categoryId === category.id);
-      const candidateCounts = {};
+    return Object.fromEntries(this.getVotingCategories().map((category) => [category.id, {
+      category,
+      votes: Object.fromEntries(category.candidates.map((candidate) => [candidate.participantId, {
+        candidate,
+        count: this.votes.filter((vote) =>
+          vote.category === category.id && vote.participantId === candidate.participantId
+        ).length,
+      }])),
+    }]));
+  }
 
-      category.candidates.forEach((candidate) => {
-        candidateCounts[candidate.id] = {
-          candidate,
-          count: 0,
-        };
-      });
-
-      categoryVotes.forEach((vote) => {
-        if (!candidateCounts[vote.candidateId]) {
-          candidateCounts[vote.candidateId] = {
-            candidate: { id: vote.candidateId, name: vote.candidateName },
-            count: 0,
-          };
-        }
-        candidateCounts[vote.candidateId].count += 1;
-      });
-
-      results[category.id] = {
-        category,
-        votes: candidateCounts,
-      };
-    });
-
-    return results;
+  // One list of participant IDs per award: several for a tie, none without votes.
+  getWinners() {
+    return Object.fromEntries(Object.values(this.getVoteResults()).map(({ category, votes }) => {
+      const candidates = Object.values(votes);
+      const most = Math.max(0, ...candidates.map(({ count }) => count));
+      return [category.winnerField, candidates
+        .filter(({ count }) => most > 0 && count === most)
+        .map(({ candidate }) => candidate.participantId)];
+    }));
   }
 
   getFeedbackByRecipient() {
@@ -200,7 +186,11 @@ class AppState {
     return SAMPLE_DATA.votingCategories.map((category, index) => ({
       id: category.id,
       name: category.name,
-      candidates: candidates[index],
+      winnerField: category.winnerField,
+      candidates: candidates[index].map((candidate) => ({
+        ...candidate,
+        participantId: canonicalParticipantId(candidate),
+      })),
     }));
   }
 }

@@ -74,21 +74,29 @@ test('public demo data is synthetic meeting configuration, not a member director
 
 test('votes and feedback are counted and cleared on reset', () => {
   const { state } = createState();
-  state.submitVote('best-speaker', 'demo-speaker-1');
-  state.submitVote('best-speaker', 'demo-speaker-2');
+  state.votes = [
+    { category: 'best-speaker', participantId: 'member:demo-speaker-1' },
+    { category: 'best-speaker', participantId: 'member:demo-speaker-2' },
+    { category: 'best-table-topics', participantId: 'guest:demo-guest-1' },
+    { category: 'best-table-topics', participantId: 'member:not-a-candidate' },
+  ];
   state.submitFeedback('demo-speaker-1', 'Clear', 'Slower', 'Guest');
-  const votes = state.getVoteResults()['best-speaker'].votes;
-  assert.equal(votes['demo-speaker-1'].count, 1);
-  assert.equal(votes['demo-speaker-2'].count, 1);
+  const { votes } = state.getVoteResults()['best-speaker'];
+  assert.equal(votes['member:demo-speaker-1'].count, 1);
+  assert.equal(votes['member:demo-speaker-2'].count, 1);
   assert.equal(state.getFeedbackByRecipient()['demo-speaker-1'][0].senderName, 'Guest');
-  state.meeting.preparedSpeakers = [];
-  assert.equal(state.getVoteResults()['best-speaker'].votes['demo-speaker-1'].candidate.name, 'Sample Speaker One');
-  assert.equal(state.getVoteResults()['best-speaker'].votes['demo-speaker-1'].count, 1);
   assert.equal(state.feedback[0].recipientName, 'Sample Speaker One');
+
+  assert.deepEqual(JSON.parse(JSON.stringify(state.getWinners())), {
+    bestSpeaker: ['member:demo-speaker-1', 'member:demo-speaker-2'],
+    bestEvaluator: [],
+    bestTableTopics: ['guest:demo-guest-1'],
+  });
 
   state.finishMeeting();
   state.resetMeeting();
   assert.equal(state.meeting.status, 'ready');
+  assert.equal(state.meeting.bestSpeaker, null);
   assert.equal(state.feedback.length, 0);
   assert.equal(state.votes.length, 0);
   assert.equal(state.getVotingCategories()[0].candidates.length, 0);

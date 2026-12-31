@@ -7,6 +7,8 @@ let memberDirectory = {
   saving: false,
 };
 let memberDirectoryRequestId = 0;
+let voteResults = { status: 'idle', message: '' };
+let voteResultsRequestId = 0;
 const meetingUi = {
   setupSaving: false,
   setupMessage: '',
@@ -72,6 +74,10 @@ function renderAdminDashboard() {
   `;
 }
 
+function hasSavedWinners() {
+  return state.getVotingCategories().every(({ winnerField }) => Array.isArray(state.meeting[winnerField]));
+}
+
 function renderMeetingControlSection() {
   if (state.meetingSyncStatus === 'loading') {
     return '<div class="card"><h2>Meeting Control</h2><p class="text-muted" role="status">Loading the current meeting...</p></div>';
@@ -89,13 +95,14 @@ function renderMeetingControlSection() {
     ready: '<button type="button" data-action="start" class="btn btn-success">Start meeting</button>',
     active: '<button type="button" data-action="finish" class="btn btn-danger">Finish Meeting</button>',
     finished: `<p class="text-muted">Feedback delivery is not available in this local prototype.</p>
+      ${hasSavedWinners() ? '' : '<button type="button" data-action="save-winners" class="btn btn-primary">Count votes and save winners</button>'}
       <button type="button" data-action="reset" class="btn btn-warning">Reset for New Meeting</button>`,
   };
   return `
     <div class="card">
       <h2>Meeting Control</h2>
       <p class="font-semibold mb-4">Status: ${escapeHtml(status.toUpperCase())}</p>
-      ${actions[status].replace('<button', `<button ${meetingUi.actionSaving ? 'disabled' : ''}`)}
+      ${actions[status].replaceAll('<button', `<button ${meetingUi.actionSaving ? 'disabled' : ''}`)}
       <p class="${meetingUi.actionMessageIsError ? 'text-error' : 'text-success'}" role="${meetingUi.actionMessageIsError ? 'alert' : 'status'}">${escapeHtml(meetingUi.actionMessage)}</p>
       ${meetingUi.actionConflict
         ? '<button type="button" data-action="retry-meeting" class="btn btn-secondary">Reload latest meeting</button>'
@@ -241,10 +248,21 @@ function renderResultsSection() {
   if (state.meetingSyncStatus !== 'loaded') {
     return '<div class="card"><h2>Results</h2><p class="text-muted" role="status">Current meeting information is unavailable.</p></div>';
   }
+  if (voteResults.status !== 'loaded') {
+    const failed = voteResults.status === 'error';
+    return `<div class="card">
+      <h2>Results</h2>
+      <p class="${failed ? 'text-error' : 'text-muted'}" role="${failed ? 'alert' : 'status'}">${failed ? escapeHtml(voteResults.message) : 'Loading votes...'}</p>
+      ${failed ? '<button type="button" data-action="refresh-votes" class="btn btn-secondary">Retry</button>' : ''}
+    </div>`;
+  }
   const results = state.getVoteResults();
   return `
     <div class="card">
-      <h2>Results</h2>
+      <div class="flex-between">
+        <h2>Results</h2>
+        <button type="button" data-action="refresh-votes" class="btn btn-secondary">Refresh</button>
+      </div>
       <div class="space-y-8 mt-6">
         ${state.getVotingCategories().map((category) => {
           const candidates = Object.values(results[category.id].votes).sort((a, b) => b.count - a.count);
@@ -281,6 +299,8 @@ function refreshCurrentAdminContent() {
     content.innerHTML = renderMembersSection();
   } else if (router.currentPage === 'admin-meeting-setup') {
     content.innerHTML = renderMeetingSetupSection();
+  } else if (router.currentPage === 'admin-results') {
+    content.innerHTML = renderResultsSection();
   }
 }
 
@@ -292,6 +312,33 @@ function refreshAdminPage() {
   }
 }
 
+async function loadVoteResults() {
+  if (state.meetingSyncStatus !== 'loaded') return;
+  const requestId = ++voteResultsRequestId;
+  voteResults = { status: 'loading', message: '' };
+  refreshCurrentAdminContent();
+  try {
+    const votes = await voteService.listVotes(state.meetingGeneration);
+    if (requestId !== voteResultsRequestId) return;
+    state.votes = votes;
+    voteResults = { status: 'loaded', message: '' };
+  } catch (error) {
+    if (requestId !== voteResultsRequestId) return;
+    voteResults = { status: 'error', message: error.message };
+  }
+  refreshCurrentAdminContent();
+}
+
+// Runs after the meeting is finished, so no vote can arrive after the count.
+async function countVotesAndSaveWinners() {
+  state.votes = await voteService.listVotes(state.meetingGeneration);
+  state.applyMeetingSnapshot(await meetingService.saveWinners(
+    state.getWinners(),
+    state.meetingRevision,
+    state.meeting
+  ));
+}
+
 async function performMeetingAction(action) {
   if (meetingUi.actionSaving || state.meetingSyncStatus !== 'loaded') return;
   meetingUi.actionSaving = true;
@@ -300,7 +347,16 @@ async function performMeetingAction(action) {
   meetingUi.actionConflict = false;
   refreshAdminPage();
 
+  let finished = false;
   try {
+    if (action === 'save-winners') {
+      finished = true;
+      await countVotesAndSaveWinners();
+      meetingUi.actionSaving = false;
+      meetingUi.actionMessage = 'Winners saved. See Results.';
+      refreshAdminPage();
+      return;
+    }
     const result = action === 'reset'
       ? await meetingService.resetMeeting(state.meetingRevision, state.meeting)
       : await meetingService.updateStatus(
@@ -310,15 +366,21 @@ async function performMeetingAction(action) {
       );
     state.applyMeetingSnapshot(result);
     if (action === 'reset') state.clearLocalActivity();
+    if (action === 'finish') {
+      finished = true;
+      await countVotesAndSaveWinners();
+    }
     meetingUi.actionSaving = false;
     meetingUi.actionMessage = action === 'reset'
       ? 'Meeting reset for the next meeting.'
-      : action === 'start' ? 'Meeting started.' : 'Meeting finished.';
+      : action === 'start' ? 'Meeting started.' : 'Meeting finished and winners saved. See Results.';
     meetingUi.actionMessageIsError = false;
     refreshAdminPage();
   } catch (error) {
     meetingUi.actionSaving = false;
-    meetingUi.actionMessage = error.message;
+    meetingUi.actionMessage = finished
+      ? `Voting is closed, but the winners were not saved. ${error.message}`
+      : error.message;
     meetingUi.actionMessageIsError = true;
     meetingUi.actionConflict = error.code === 'conflict';
     refreshAdminPage();
@@ -413,6 +475,10 @@ function attachAdminEventListeners() {
       await performMeetingAction('finish');
     }     else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, votes, and results will be cleared. Previously submitted feedback is preserved for future delivery.')) {
       await performMeetingAction('reset');
+    } else if (action === 'save-winners') {
+      await performMeetingAction('save-winners');
+    } else if (action === 'refresh-votes') {
+      await loadVoteResults();
     } else if (action === 'retry-meeting') {
       if (state.meetingSyncStatus === 'error') {
         window.meetingApp?.restartMeetingListener();
@@ -590,5 +656,7 @@ function attachAdminEventListeners() {
 
   if (router.currentPage === 'admin-members' || router.currentPage === 'admin-meeting-setup') {
     loadMemberDirectory();
+  } else if (router.currentPage === 'admin-results') {
+    loadVoteResults();
   }
 }

@@ -36,7 +36,7 @@ function renderVotingPage() {
   category.candidates.forEach((candidate) => {
     candidatesHtml += `
       <label class="radio-option">
-        <input type="radio" name="candidate" value="${candidate.id}">
+        <input type="radio" name="candidate" value="${escapeHtml(candidate.participantId)}">
         ${escapeHtml(candidate.name)}
       </label>
     `;
@@ -62,6 +62,9 @@ function renderVotingPage() {
               ${candidatesHtml}
             </div>
 
+            <p class="text-muted text-sm">Votes are anonymous. Voting again replaces your earlier vote.</p>
+            <p id="voteMessage" class="text-error" role="alert"></p>
+
             <!-- Submit button -->
             <button type="submit" class="btn btn-primary btn-block" id="submitBtn" disabled>Submit Vote</button>
           </form>
@@ -78,7 +81,7 @@ function attachVotingEvents() {
   form.addEventListener('change', () => {
     document.getElementById('submitBtn').disabled = !form.querySelector('input[name="candidate"]:checked');
   });
-  form.addEventListener('submit', (event) => {
+  form.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
       router.navigateTo('home');
@@ -86,8 +89,23 @@ function attachVotingEvents() {
     }
     const selected = form.querySelector('input[name="candidate"]:checked');
     if (!selected) return;
-    state.submitVote(router.pageParams.categoryId, selected.value);
-    window.location.hash = 'vote-confirmation';
+    const submitButton = document.getElementById('submitBtn');
+    const message = document.getElementById('voteMessage');
+    submitButton.disabled = true;
+    submitButton.textContent = 'Submitting...';
+    message.textContent = '';
+    try {
+      await voteService.submit({
+        category: router.pageParams.categoryId,
+        participantId: selected.value,
+        meetingGeneration: state.meetingGeneration,
+      });
+      window.location.hash = 'vote-confirmation';
+    } catch (error) {
+      submitButton.disabled = false;
+      submitButton.textContent = 'Submit Vote';
+      message.textContent = error.message;
+    }
   });
 }
 

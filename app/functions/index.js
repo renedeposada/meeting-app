@@ -8,6 +8,7 @@ const db = getFirestore();
 
 const CLUB_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
 const RECIPIENT_ID_PATTERN = /^member:[A-Za-z0-9_-]{1,128}$/;
+const CANDIDATE_ID_PATTERN = /^(member|guest):[A-Za-z0-9_-]{1,128}$/;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const ALLOWED_FIELDS = new Set([
   'clubId',
@@ -20,12 +21,27 @@ const ALLOWED_FIELDS = new Set([
 ]);
 const RATE_LIMIT_WINDOW_MS = 10 * 60 * 1000;
 const RATE_LIMIT_MAX_REQUESTS = 60;
+// Higher than feedback: a whole club can share one Wi-Fi address and cast three votes each.
+const VOTE_RATE_LIMIT_MAX_REQUESTS = 300;
 const MAX_REQUEST_BYTES = 16 * 1024;
+
+const VOTE_FIELDS = new Set([
+  'clubId',
+  'meetingGeneration',
+  'category',
+  'participantId',
+  'voterToken',
+]);
+const VOTE_CATEGORIES = new Map([
+  ['best-speaker', { list: 'preparedSpeakers', roleKey: 'prepared_speaker' }],
+  ['best-evaluator', { list: 'evaluators', roleKey: 'evaluator' }],
+  ['best-table-topics', { list: 'tableTopicsParticipants', roleKey: 'table_topics_speaker' }],
+]);
 
 const PUBLIC_ERRORS = new Map([
   ['invalid-json', ['invalid-json', 'The submitted JSON is invalid.', 400]],
   ['unsupported-media-type', ['unsupported-media-type', 'Use application/json.', 415]],
-  ['payload-too-large', ['payload-too-large', 'The feedback submission is too large.', 413]],
+  ['payload-too-large', ['payload-too-large', 'The submission is too large.', 413]],
   ['method-not-allowed', ['method-not-allowed', 'Use POST.', 405]],
   ['cors-not-allowed', ['cors-not-allowed', 'The request origin is not allowed.', 403]],
   ['invalid-feedback', ['invalid-feedback', null, 400]],
@@ -40,6 +56,8 @@ const PUBLIC_ERRORS = new Map([
   ['meeting-not-active', ['meeting-not-active', null, 409]],
   ['stale-generation', ['stale-generation', null, 409]],
   ['ineligible-recipient', ['ineligible-recipient', null, 422]],
+  ['invalid-vote', ['invalid-vote', null, 400]],
+  ['ineligible-candidate', ['ineligible-candidate', null, 422]],
 ]);
 
 export function validateSubmission(payload) {
@@ -93,28 +111,67 @@ export function validateSubmission(payload) {
   };
 }
 
+export function validateVote(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    throw submissionError('invalid-vote', 'The vote is invalid.');
+  }
+  if (Object.keys(payload).some((field) => !VOTE_FIELDS.has(field))
+      || Object.keys(payload).length !== VOTE_FIELDS.size) {
+    throw submissionError('unexpected-fields', 'The vote contains unsupported fields.');
+  }
+  if (typeof payload.clubId !== 'string' || !CLUB_ID_PATTERN.test(payload.clubId)) {
+    throw submissionError('invalid-club', 'The club is invalid.');
+  }
+  if (!Number.isSafeInteger(payload.meetingGeneration) || payload.meetingGeneration < 1) {
+    throw submissionError('invalid-generation', 'The meeting generation is invalid.');
+  }
+  if (!VOTE_CATEGORIES.has(payload.category)
+      || typeof payload.participantId !== 'string'
+      || !CANDIDATE_ID_PATTERN.test(payload.participantId)
+      || typeof payload.voterToken !== 'string'
+      || !REQUEST_ID_PATTERN.test(payload.voterToken)) {
+    throw submissionError('invalid-vote', 'The vote is invalid.');
+  }
+  return payload;
+}
+
 function submissionError(code, message) {
   const error = new Error(message);
   error.code = code;
   return error;
 }
 
+function sha256(value) {
+  return crypto.createHash('sha256').update(value).digest('hex');
+}
+
+function nextFeedbackRateLimit(snapshot) {
+  const now = Timestamp.now();
+  const saved = snapshot.exists ? snapshot.data() : {};
+  const windowStart = saved.windowStartAt?.toMillis?.();
+  const inWindow = typeof windowStart === 'number'
+    && now.toMillis() - windowStart < RATE_LIMIT_WINDOW_MS;
+  const count = (inWindow && typeof saved.count === 'number' ? saved.count : 0) + 1;
+  if (count > RATE_LIMIT_MAX_REQUESTS) {
+    throw submissionError('rate-limited', 'Too many feedback submissions. Please wait and retry.');
+  }
+  return {
+    count,
+    windowStartAt: inWindow ? saved.windowStartAt : now,
+    expiresAt: Timestamp.fromMillis(now.toMillis() + RATE_LIMIT_WINDOW_MS),
+  };
+}
+
 export async function processSubmission(payload, ip = 'unknown', firestore = db) {
   const input = validateSubmission(payload);
   const memberId = input.recipientId.slice('member:'.length);
   // The ID comes from the form's request ID, so a retry finds the saved feedback.
-  const requestHash = crypto
-    .createHash('sha256')
-    .update(`${input.clubId}:${input.meetingGeneration}:${input.requestId}`)
-    .digest('hex');
+  const requestHash = sha256(`${input.clubId}:${input.meetingGeneration}:${input.requestId}`);
   const feedbackId = `feedback_${requestHash}`;
   const feedbackRef = firestore.doc(`clubs/${input.clubId}/feedback/${feedbackId}`);
   const meetingRef = firestore.doc(`clubs/${input.clubId}/publicMeeting/current`);
-  const ipHash = crypto.createHash('sha256')
-    .update(ip || 'unknown')
-    .digest('hex');
   const rateRef = firestore.doc(
-    `clubs/${input.clubId}/feedbackRateLimits/${ipHash}`
+    `clubs/${input.clubId}/feedbackRateLimits/${sha256(ip || 'unknown')}`
   );
 
   return firestore.runTransaction(async (transaction) => {
@@ -171,19 +228,7 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       throw submissionError('ineligible-recipient', 'This recipient is not eligible for written feedback.');
     }
 
-    const now = Timestamp.now();
-    let rateCount = 1;
-    if (rateSnapshot.exists) {
-      const rate = rateSnapshot.data();
-      const windowStart = rate.windowStartAt?.toMillis?.();
-      if (typeof windowStart === 'number'
-          && now.toMillis() - windowStart < RATE_LIMIT_WINDOW_MS) {
-        rateCount = (typeof rate.count === 'number' ? rate.count : 0) + 1;
-      }
-    }
-    if (rateCount > RATE_LIMIT_MAX_REQUESTS) {
-      throw submissionError('rate-limited', 'Too many feedback submissions. Please wait and retry.');
-    }
+    const rateLimit = nextFeedbackRateLimit(rateSnapshot);
 
     transaction.set(feedbackRef, {
       clubId: input.clubId,
@@ -196,16 +241,59 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       createdAt: FieldValue.serverTimestamp(),
       deliveryStatus: 'pending',
     });
-    transaction.set(rateRef, {
-      count: rateCount,
-      windowStartAt: rateSnapshot.exists
-        && typeof rateSnapshot.data().windowStartAt?.toMillis === 'function'
-        && now.toMillis() - rateSnapshot.data().windowStartAt.toMillis() < RATE_LIMIT_WINDOW_MS
-        ? rateSnapshot.data().windowStartAt
-        : now,
-      expiresAt: Timestamp.fromMillis(now.toMillis() + RATE_LIMIT_WINDOW_MS),
-    });
+    transaction.set(rateRef, rateLimit);
     return { success: true, feedbackId, duplicate: false };
+  });
+}
+
+export async function processVote(payload, ip = 'unknown', firestore = db) {
+  const input = validateVote(payload);
+  const { list, roleKey } = VOTE_CATEGORIES.get(input.category);
+  // One vote per browser and category. The token is only used to build the ID.
+  const voteId = `vote_${sha256(
+    `${input.clubId}:${input.meetingGeneration}:${input.category}:${input.voterToken}`
+  )}`;
+  const voteRef = firestore.doc(`clubs/${input.clubId}/votes/${voteId}`);
+  const meetingRef = firestore.doc(`clubs/${input.clubId}/publicMeeting/current`);
+  // One counter per connection and 10-minute window. It is read before the transaction
+  // and raised with increment(), so people voting at the same moment don't block each
+  // other. A burst can pass the limit slightly, which is fine for an abuse limit.
+  const windowStart = Math.floor(Date.now() / RATE_LIMIT_WINDOW_MS) * RATE_LIMIT_WINDOW_MS;
+  const rateRef = firestore.doc(
+    `clubs/${input.clubId}/feedbackRateLimits/vote_${sha256(ip || 'unknown')}_${windowStart}`
+  );
+  const rateSnapshot = await rateRef.get();
+  if (rateSnapshot.exists && rateSnapshot.data().count >= VOTE_RATE_LIMIT_MAX_REQUESTS) {
+    throw submissionError('rate-limited', 'Too many votes from this connection. Please wait and retry.');
+  }
+
+  return firestore.runTransaction(async (transaction) => {
+    const meetingSnapshot = await transaction.get(meetingRef);
+    if (!meetingSnapshot.exists) {
+      throw submissionError('missing-meeting', 'The meeting is not active.');
+    }
+    const meeting = meetingSnapshot.data();
+    if (meeting.status !== 'active') {
+      throw submissionError('meeting-not-active', 'Voting is closed.');
+    }
+    if (meeting.meetingGeneration !== input.meetingGeneration) {
+      throw submissionError('stale-generation', 'This meeting has changed. Reload the meeting and retry.');
+    }
+    const referenceId = `participant_${roleKey}_${input.participantId.replace(':', '_')}`;
+    if (!(meeting[list] || []).includes(referenceId)) {
+      throw submissionError('ineligible-candidate', 'This person is no longer a candidate. Choose again.');
+    }
+    transaction.set(voteRef, {
+      meetingGeneration: input.meetingGeneration,
+      category: input.category,
+      participantId: input.participantId,
+    });
+    transaction.set(rateRef, {
+      count: FieldValue.increment(1),
+      windowStartAt: Timestamp.fromMillis(windowStart),
+      expiresAt: Timestamp.fromMillis(windowStart + RATE_LIMIT_WINDOW_MS),
+    }, { merge: true });
+    return { success: true };
   });
 }
 
@@ -247,7 +335,7 @@ export function validateHttpRequest(request) {
       ? rawBody.length
       : Buffer.byteLength(typeof rawBody === 'string' ? rawBody : JSON.stringify(rawBody));
     if (byteLength > MAX_REQUEST_BYTES) {
-      throw submissionError('payload-too-large', 'The feedback submission is too large.');
+      throw submissionError('payload-too-large', 'The submission is too large.');
     }
   } else {
     const contentLength = Number(request.headers['content-length'] || 0);
@@ -275,7 +363,7 @@ export function validateHttpRequest(request) {
   return request.body;
 }
 
-function publicError(error) {
+function publicError(error, fallbackMessage) {
   const configured = PUBLIC_ERRORS.get(error.code);
   if (configured) {
     const [code, message, status] = configured;
@@ -291,22 +379,24 @@ function publicError(error) {
     status: 500,
     body: {
       code: 'submission-failed',
-      message: 'Feedback could not be submitted. Please try again.',
+      message: fallbackMessage,
     },
   };
 }
 
-export const submitFeedback = onRequest(
-  {
-    region: 'us-central1',
-    cors: false,
-    maxInstances: 5,
-    minInstances: 0,
-    memoryMiB: 256,
-    timeoutSeconds: 10,
-    concurrency: 80,
-  },
-  async (request, response) => {
+const ENDPOINT_OPTIONS = {
+  region: 'us-central1',
+  cors: false,
+  maxInstances: 5,
+  minInstances: 0,
+  memoryMiB: 256,
+  timeoutSeconds: 10,
+  concurrency: 80,
+};
+
+function submissionEndpoint(process, label) {
+  const fallbackMessage = `${label} could not be submitted. Please try again.`;
+  return onRequest(ENDPOINT_OPTIONS, async (request, response) => {
     response.set('Cache-Control', 'no-store');
     const origin = request.headers.origin;
     response.set('Vary', 'Origin');
@@ -330,7 +420,7 @@ export const submitFeedback = onRequest(
     try {
       payload = validateHttpRequest(request);
     } catch (error) {
-      const result = publicError(error);
+      const result = publicError(error, fallbackMessage);
       response.status(result.status).json(result.body);
       return;
     }
@@ -338,16 +428,19 @@ export const submitFeedback = onRequest(
       const ip = request.headers['x-forwarded-for']?.split(',')[0]?.trim()
         || request.ip
         || 'unknown';
-      const result = await processSubmission(payload, ip);
+      const result = await process(payload, ip);
       response.status(200).json(result);
     } catch (error) {
       if (!PUBLIC_ERRORS.has(error.code)) {
-        console.error('Feedback submission failed.', {
+        console.error(`${label} submission failed.`, {
           code: typeof error.code === 'string' ? error.code : 'unknown',
         });
       }
-      const result = publicError(error);
+      const result = publicError(error, fallbackMessage);
       response.status(result.status).json(result.body);
     }
-  }
-);
+  });
+}
+
+export const submitFeedback = submissionEndpoint(processSubmission, 'Feedback');
+export const submitVote = submissionEndpoint(processVote, 'Your vote');

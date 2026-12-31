@@ -8,6 +8,8 @@ function createHarness({
   currentPage = 'admin-meeting-setup',
   members = [{ id: 'member-1', name: 'Current Member', email: 'private@example.invalid', active: true }],
   saveError = null,
+  votes = [],
+  winnersError = null,
 } = {}) {
   const content = {
     innerHTML: '',
@@ -39,6 +41,11 @@ function createHarness({
         revision: revision + 1,
         exists: true,
       };
+    },
+    async saveWinners(winners, revision, meeting) {
+      calls.push(['saveWinners', winners, revision, meeting.status]);
+      if (winnersError) throw winnersError;
+      return { meeting: { ...meeting, ...winners }, revision: revision + 1, exists: true };
     },
     async resetMeeting(revision) {
       calls.push(['resetMeeting', revision]);
@@ -96,6 +103,9 @@ function createHarness({
     adminAuth,
     memberService,
     meetingService,
+    voteService: {
+      async listVotes() { calls.push(['listVotes']); return votes; },
+    },
     confirm: () => true,
     FormData: class {
       constructor(form) { this.values = form.values; }
@@ -228,9 +238,12 @@ test('failed or conflicting setup saves preserve Admin input and offer a reload'
 });
 
 test('Start, Finish, and Reset persist status and reset only local activity after success', async () => {
-  const harness = createHarness({ currentPage: 'admin-dashboard' });
+  const harness = createHarness({
+    currentPage: 'admin-dashboard',
+    votes: [{ category: 'best-speaker', participantId: 'member:demo-speaker-1' }],
+  });
   vm.runInContext(`state.meetingSyncStatus = 'loaded'; state.meetingRevision = 2`, harness.context);
-  vm.runInContext("state.meeting.status = 'ready'; state.submitVote('best-speaker', 'demo-speaker-1')", harness.context);
+  vm.runInContext("state.meeting.status = 'ready'", harness.context);
   await loadAdminView(harness);
 
   await harness.content.listeners.click({
@@ -243,13 +256,53 @@ test('Start, Finish, and Reset persist status and reset only local activity afte
     target: { closest: () => actionButton('finish') },
   });
   assert.equal(vm.runInContext('state.meeting.status', harness.context), 'finished');
+  const order = harness.calls.map(([name]) => name);
+  assert.deepEqual(order.slice(-3), ['updateStatus', 'listVotes', 'saveWinners']);
+  const saved = harness.calls.at(-1);
+  assert.deepEqual([...saved[1].bestSpeaker], ['member:demo-speaker-1']);
+  assert.equal(saved[1].bestEvaluator.length, 0);
+  assert.deepEqual(saved.slice(2), [4, 'finished']);
+  assert.doesNotMatch(harness.content.innerHTML, /data-action="save-winners"/);
 
   await harness.content.listeners.click({
     target: { closest: () => actionButton('reset') },
   });
   assert.equal(vm.runInContext('state.meeting.status', harness.context), 'ready');
   assert.equal(vm.runInContext('state.votes.length', harness.context), 0);
-  assert.equal(vm.runInContext('state.meetingRevision', harness.context), 5);
+  assert.equal(vm.runInContext('state.meetingRevision', harness.context), 6);
   assert.equal(harness.calls.filter(([name]) => name === 'updateStatus').length, 2);
   assert.equal(harness.calls.filter(([name]) => name === 'resetMeeting').length, 1);
+});
+
+test('if winners cannot be saved the meeting stays finished and the count can be retried', async () => {
+  const harness = createHarness({
+    currentPage: 'admin-dashboard',
+    winnersError: new Error('Could not connect.'),
+  });
+  vm.runInContext("state.meetingRevision = 2; state.meeting.status = 'active'", harness.context);
+  await loadAdminView(harness);
+
+  await harness.content.listeners.click({ target: { closest: () => actionButton('finish') } });
+  assert.equal(vm.runInContext('state.meeting.status', harness.context), 'finished');
+  assert.match(harness.content.innerHTML, /Voting is closed, but the winners were not saved/);
+  assert.match(harness.content.innerHTML, /data-action="save-winners"/);
+
+  await harness.content.listeners.click({ target: { closest: () => actionButton('save-winners') } });
+  assert.equal(harness.calls.filter(([name]) => name === 'updateStatus').length, 1);
+  assert.equal(harness.calls.filter(([name]) => name === 'saveWinners').length, 2);
+});
+
+test('Results loads shared votes and shows counts, ties, and awards without votes', async () => {
+  const harness = createHarness({
+    currentPage: 'admin-results',
+    votes: [
+      { category: 'best-speaker', participantId: 'member:demo-speaker-1' },
+      { category: 'best-speaker', participantId: 'member:demo-speaker-2' },
+      { category: 'best-table-topics', participantId: 'guest:demo-guest-1' },
+    ],
+  });
+  await loadAdminView(harness);
+  assert.match(harness.content.innerHTML, /Tie: Sample Speaker One, Sample Speaker Two/);
+  assert.match(harness.content.innerHTML, /Winner: Sample Guest/);
+  assert.match(harness.content.innerHTML, /No votes yet/);
 });

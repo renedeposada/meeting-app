@@ -34,24 +34,14 @@ service cloud.firestore {
         && referenceId.matches("^participant_[A-Za-z0-9_-]{1,180}$");
     }
 
-    function hasValidParticipantRefAt(references, index) {
-      return references.size() <= index
-        || hasValidParticipantRef(references[index]);
-    }
-
+    // Rules have no loops and allow 1,000 checks per request, so the list is
+    // joined and checked once. The split confirms no item hides a separator.
     function hasValidParticipantRefs(references, maximum) {
       return references is list
         && references.size() <= maximum
-        && hasValidParticipantRefAt(references, 0)
-        && hasValidParticipantRefAt(references, 1)
-        && hasValidParticipantRefAt(references, 2)
-        && hasValidParticipantRefAt(references, 3)
-        && hasValidParticipantRefAt(references, 4)
-        && hasValidParticipantRefAt(references, 5)
-        && hasValidParticipantRefAt(references, 6)
-        && hasValidParticipantRefAt(references, 7)
-        && hasValidParticipantRefAt(references, 8)
-        && hasValidParticipantRefAt(references, 9);
+        && (references.size() == 0
+          || (references.join(",").matches("^participant_[A-Za-z0-9_-]{1,180}(,participant_[A-Za-z0-9_-]{1,180})*$")
+            && references.join(",").split(",").size() == references.size()));
     }
 
     // The role lives in the document ID and in the meeting lists. Only Table
@@ -103,10 +93,32 @@ service cloud.firestore {
         && hasValidParticipantValues(data, participantDocumentId);
     }
 
+    // null until the meeting finishes, then the winners' participant document IDs:
+    // several for a tie, none if nobody voted.
+    function hasValidWinners(data, winners, candidates) {
+      return winners == null
+        || (data.status == "finished"
+          && winners is list
+          && winners.size() <= candidates.size()
+          && candidates.hasAll(winners));
+    }
+
+    function keepsSavedWinners(before, after) {
+      return before == null || before == after;
+    }
+
+    function keepsAllSavedWinners(before, after) {
+      return after.status != "finished"
+        || (keepsSavedWinners(before.get("bestSpeaker", null), after.get("bestSpeaker", null))
+          && keepsSavedWinners(before.get("bestEvaluator", null), after.get("bestEvaluator", null))
+          && keepsSavedWinners(before.get("bestTableTopics", null), after.get("bestTableTopics", null)));
+    }
+
     function hasValidMeetingFields(data) {
       return data.keys().hasOnly([
           "status", "preparedSpeakers", "toastmaster", "topicsmaster",
           "generalEvaluator", "evaluators", "tableTopicsParticipants",
+          "bestSpeaker", "bestEvaluator", "bestTableTopics",
           "revision", "meetingGeneration", "updatedAt"
         ])
         && data.keys().hasAll([
@@ -121,6 +133,9 @@ service cloud.firestore {
         && (data.generalEvaluator == null || hasValidParticipantRef(data.generalEvaluator))
         && hasValidParticipantRefs(data.evaluators, 10)
         && hasValidParticipantRefs(data.tableTopicsParticipants, 10)
+        && hasValidWinners(data, data.get("bestSpeaker", null), data.preparedSpeakers)
+        && hasValidWinners(data, data.get("bestEvaluator", null), data.evaluators)
+        && hasValidWinners(data, data.get("bestTableTopics", null), data.tableTopicsParticipants)
         && data.revision is int
         && data.revision > 0
         && (!data.keys().hasAny(["meetingGeneration"])
@@ -242,6 +257,7 @@ service cloud.firestore {
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1
+        && keepsAllSavedWinners(resource.data, request.resource.data)
         && (
           (
             resource.data.keys().hasAny(["meetingGeneration"])
@@ -302,6 +318,12 @@ service cloud.firestore {
 
     match /clubs/{clubId}/feedback/{feedbackId} {
       allow read, write: if false;
+    }
+
+    // Written only by the submitVote function. Admins read them to count results.
+    match /clubs/{clubId}/votes/{voteId} {
+      allow read: if isClubAdmin(clubId);
+      allow write: if false;
     }
 
     match /{document=**} {

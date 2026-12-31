@@ -46,6 +46,9 @@
       : deployedFeedbackEndpoint;
   }
 
+  services.voteEndpoint = services.voteEndpoint
+    || services.feedbackEndpoint.replace(/submitFeedback$/, 'submitVote');
+
   if (services.status.app && services.status.authentication && services.status.firestore) {
     console.info(`[Firebase] Services are already initialized for ${services.projectId}.`);
     return;

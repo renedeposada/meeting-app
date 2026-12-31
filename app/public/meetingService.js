@@ -9,10 +9,23 @@ const MEETING_FIELDS = [
   'generalEvaluator',
   'evaluators',
   'tableTopicsParticipants',
+  'bestSpeaker',
+  'bestEvaluator',
+  'bestTableTopics',
   'revision',
   'meetingGeneration',
   'updatedAt',
 ];
+// Missing in meetings saved by older versions.
+const OPTIONAL_MEETING_FIELDS = new Set([
+  'meetingGeneration', 'bestSpeaker', 'bestEvaluator', 'bestTableTopics',
+]);
+// Winner slots: null until the meeting finishes, then a list of participant IDs.
+const WINNER_FIELDS = {
+  bestSpeaker: { list: 'preparedSpeakers', role: 'Prepared Speaker', max: 3 },
+  bestEvaluator: { list: 'evaluators', role: 'Evaluator', max: 10 },
+  bestTableTopics: { list: 'tableTopicsParticipants', role: 'Table Topics Speaker', max: 10, allowGuests: true },
+};
 const PARTICIPANT_FIELDS = [
   'participantId',
   'displayName',
@@ -49,6 +62,9 @@ function emptyMeetingConfiguration() {
     generalEvaluator: null,
     evaluators: [],
     tableTopicsParticipants: [],
+    bestSpeaker: null,
+    bestEvaluator: null,
+    bestTableTopics: null,
   };
 }
 
@@ -100,7 +116,7 @@ function normalizeMeetingConfiguration(value) {
       || !MEETING_STATUSES.has(value.status)) {
     throw meetingError('invalid-meeting', 'The meeting configuration is invalid.');
   }
-  return {
+  const meeting = {
     status: value.status,
     preparedSpeakers: normalizeParticipants(value.preparedSpeakers, 'Prepared Speaker', { max: 3 }),
     toastmaster: value.toastmaster
@@ -119,6 +135,41 @@ function normalizeMeetingConfiguration(value) {
       { max: 10, allowGuests: true }
     ),
   };
+  Object.entries(WINNER_FIELDS).forEach(([field, { list }]) => {
+    meeting[field] = normalizeWinners(value[field], meeting[list], meeting.status);
+  });
+  return meeting;
+}
+
+function normalizeWinners(value, candidates, status) {
+  if (value === null || value === undefined) return null;
+  if (status !== 'finished' || !Array.isArray(value) || new Set(value).size !== value.length) {
+    throw meetingError('invalid-meeting', 'The meeting winners are invalid.');
+  }
+  if (!value.every((id) => candidates.some((candidate) => candidate.participantId === id))) {
+    throw meetingError('invalid-meeting', 'A saved winner must keep their role until the meeting is reset.');
+  }
+  return [...value];
+}
+
+function serializeWinners(meeting) {
+  return Object.fromEntries(Object.entries(WINNER_FIELDS).map(([field, { list, role }]) => [
+    field,
+    meeting[field] && meeting[field].map((id) => participantReferenceId(
+      meeting[list].find((candidate) => candidate.participantId === id),
+      role
+    )),
+  ]));
+}
+
+function parseWinners(value) {
+  return Object.fromEntries(Object.entries(WINNER_FIELDS).map(([field, { role, max, allowGuests }]) => [
+    field,
+    value[field] === null || value[field] === undefined
+      ? null
+      : normalizeReferenceList(value[field], max, role, allowGuests)
+        .map((id) => id.slice(`participant_${ROLE_KEYS[role]}_`.length).replace('_', ':')),
+  ]));
 }
 
 function namespaceParticipant(participant) {
@@ -161,6 +212,7 @@ function serializeMeeting(meeting, revision) {
       generalEvaluator: reference(meeting.generalEvaluator, 'General Evaluator'),
       evaluators: references(meeting.evaluators, 'Evaluator'),
       tableTopicsParticipants: references(meeting.tableTopicsParticipants, 'Table Topics Speaker'),
+      ...serializeWinners(meeting),
       revision,
     },
     participants,
@@ -200,7 +252,7 @@ function parseMeetingReferences(value) {
   if (!value
       || typeof value !== 'object'
       || Array.isArray(value)
-      || !MEETING_FIELDS.every((field) => field === 'meetingGeneration' || Object.hasOwn(value, field))
+      || !MEETING_FIELDS.every((field) => OPTIONAL_MEETING_FIELDS.has(field) || Object.hasOwn(value, field))
       || Object.keys(value).some((field) => !MEETING_FIELDS.includes(field))
       || !Number.isSafeInteger(value.revision)
       || value.revision < 1
@@ -233,6 +285,7 @@ function parseMeetingReferences(value) {
         true
       ),
     },
+    winners: parseWinners(value),
     status: value.status,
   };
 }
@@ -288,6 +341,7 @@ function participantListFromReferences(
 
 function hydrateMeeting(references, documents) {
   return normalizeMeetingConfiguration({
+    ...references.winners,
     status: references.status,
     preparedSpeakers: participantListFromReferences(
       references.references.preparedSpeakers,
@@ -530,7 +584,12 @@ class MeetingService {
         const currentMeeting = current.exists ? normalizedBase : emptyMeetingConfiguration();
         const nextMeeting = normalizeMeetingConfiguration(transform(currentMeeting));
         if (current.exists && sameMeetingConfiguration(nextMeeting, currentMeeting)) {
-          return { meeting: currentMeeting, revision: current.revision, exists: true };
+          return {
+            meeting: currentMeeting,
+            revision: current.revision,
+            meetingGeneration: current.meetingGeneration,
+            exists: true,
+          };
         }
 
         const revision = current.revision + 1;
@@ -601,6 +660,10 @@ class MeetingService {
       throw meetingError('invalid-meeting', 'Select a valid meeting status.');
     }
     return this.transact(expectedRevision, (meeting) => ({ ...meeting, status }), currentMeeting);
+  }
+
+  saveWinners(winners, expectedRevision, currentMeeting) {
+    return this.transact(expectedRevision, (meeting) => ({ ...meeting, ...winners }), currentMeeting);
   }
 
   resetMeeting(expectedRevision, currentMeeting) {

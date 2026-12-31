@@ -28,7 +28,7 @@ When documents disagree, trust the code, then this file, then `README.md`.
 | Admin Google sign-in, member directory | Built, in Firestore |
 | Meeting setup and Ready -> Active -> Finished -> Reset | Built, live through Firestore |
 | Sending feedback | Built, through the `submitFeedback` function |
-| Voting and results | **Partial:** kept in the voter's browser memory, never shared |
+| Voting and results | Built, through the `submitVote` function; winners are saved on finish |
 | Admin view of feedback | **Partial:** shows only the current browser session |
 | Feedback emails | Not built; feedback stays `deliveryStatus: "pending"` |
 | More than one club | Data is separated by club, but `clubId` is fixed to `doral` |
@@ -46,13 +46,14 @@ state.js                             in-memory state
    |
 adminAuth / memberService / meetingService -> Firebase Auth, Firestore (firestore.rules)
 feedbackService -> submitFeedback function -> Firestore (Admin SDK, bypasses rules)
+voteService -> submitVote function -> Firestore; admins read votes directly
 ```
 
 | Path | Purpose |
 |---|---|
 | `index.html` | Entry point; loads scripts in dependency order |
 | `app/public/` | Frontend: services, state, router, `pages/` |
-| `app/functions/index.js` | `submitFeedback`, the only backend code |
+| `app/functions/index.js` | `submitFeedback` and `submitVote`, the only backend code |
 | `app/tests/` | Unit tests and Firestore rules tests |
 | `firestore.rules` | Access control and schema checks |
 | `firebase.json` | Rules, function and emulator configuration |
@@ -67,10 +68,13 @@ Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under 
 | `members/{id}` | Club admins read, create, update; no delete |
 | `publicMeeting/current` | Public read; club admins write |
 | `publicMeeting/current/participants/{id}` | Public read if in the current meeting; club admins write |
-| `feedback/`, `feedbackRateLimits/` | None; only the function |
+| `votes/{id}` | Club admins read; only the function writes |
+| `feedback/`, `feedbackRateLimits/` | None; only the functions |
 
 - `revision` goes up by 1 on every meeting change and prevents overwrites.
 - `meetingGeneration` goes up on reset and rejects feedback for an old meeting.
+- `bestSpeaker`, `bestEvaluator` and `bestTableTopics` in the meeting are `null`
+  until it finishes, then a list of winners (several for a tie).
 - A participant document ID is person + role; `participantId` is the person.
 
 ## Rules for changes
@@ -107,7 +111,7 @@ cd app && npm run sync:agents      # after every change to AGENTS.md
 ```
 
 The local page uses the **shared** cloud project `tm-meeting-companion-dev`:
-admin changes are real, and so is feedback unless `?feedbackMode=emulator` is set.
+admin changes are real, and so are feedback and votes unless `?feedbackMode=emulator` is set.
 
 ## Deployment
 

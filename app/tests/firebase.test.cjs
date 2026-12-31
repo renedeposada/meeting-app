@@ -75,6 +75,10 @@ test('Firebase bootstrap uses the deployed feedback endpoint by default', () => 
     context.window.firebaseServices.feedbackEndpoint,
     'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback'
   );
+  assert.equal(
+    context.window.firebaseServices.voteEndpoint,
+    'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitVote'
+  );
 });
 
 test('Firebase bootstrap supports explicit Emulator feedback mode', () => {
@@ -98,6 +102,10 @@ test('Firebase bootstrap supports explicit Emulator feedback mode', () => {
     context.window.firebaseServices.feedbackEndpoint,
     'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
   );
+  assert.equal(
+    context.window.firebaseServices.voteEndpoint,
+    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitVote'
+  );
 });
 
 test('Firebase bootstrap supports explicit Emulator mode query parameter', () => {
@@ -120,6 +128,10 @@ test('Firebase bootstrap supports explicit Emulator mode query parameter', () =>
   assert.equal(
     context.window.firebaseServices.feedbackEndpoint,
     'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitFeedback'
+  );
+  assert.equal(
+    context.window.firebaseServices.voteEndpoint,
+    'http://127.0.0.1:5001/tm-meeting-companion-dev/us-central1/submitVote'
   );
 });
 

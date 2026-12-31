@@ -52,17 +52,18 @@ Use **Participant view** in the admin header to return to the meeting without
 signing out. The **Admin** link returns signed-in admins to the dashboard;
 **Sign out** ends the Firebase session.
 
-Admins can update members and meeting participants, view feedback and voting
-results recorded in the current browser session, and start, finish, or reset
-the meeting. To select multiple members in meeting setup, use Ctrl/Command-click.
+Admins can update members and meeting participants, view shared voting results
+and the feedback recorded in the current browser session, and start, finish, or
+reset the meeting. Finishing closes voting, counts the votes, and saves the
+winners. To select multiple members in meeting setup, use Ctrl/Command-click.
 Enter each guest on a separate line. Reset clears the persisted meeting
-configuration and this browser session's feedback and votes.
+configuration and this browser session's feedback, and starts a new vote count.
 
 The current meeting configuration is shared through Firestore and survives
 refreshes. Persistent written feedback is implemented through a trusted
 Firebase Cloud Functions endpoint; live deployment remains separate from this
-repository's GitHub Pages frontend. Votes and results remain local to the
-browser session. Consolidated feedback email delivery is not implemented.
+repository's GitHub Pages frontend. Votes are stored in Firestore through a
+second function, `submitVote`. Consolidated feedback email delivery is not implemented.
 
 ## Firebase development foundation
 
@@ -81,8 +82,8 @@ The development Firebase Console has Google Authentication enabled, and the
 Admin sign-in uses that provider. The repository rules must be published before
 the client can read an authorization document, member directory, or current
 meeting. Firestore contains Admin authorization documents, member records, and
-the current meeting configuration. Feedback, votes, and results are not stored
-in Firestore. Do not add real member information or email addresses to this
+the current meeting configuration. Feedback and votes are written only by Cloud
+Functions. Do not add real member information or email addresses to this
 repository. Keep any future production Firebase project separate from the
 development project.
 
@@ -141,7 +142,7 @@ sign out. Repeat the same steps on the GitHub Pages site after confirming that
 `localhost` and `renedeposada.github.io` are Firebase Authentication authorized
 domains.
 
-Feedback, votes, and results continue to use in-memory data. Keep production
+The admin Feedback view still uses in-memory data. Keep production
 Firebase projects separate from `tm-meeting-companion-dev`.
 
 ## Persistent member directory (Phase 3A)
@@ -203,9 +204,7 @@ atomically. Participant `meetingRevision` values must match the current
 meeting's revision; clients and Security Rules reject stale participant
 records, so they are not displayed as current. Reset returns the current
 meeting to Ready and removes its participant records while preserving the club
-and member directory. The participant URL does not change. Feedback, votes,
-results, and feedback email delivery remain outside Firestore and are not
-persisted across browser sessions. The current setup supports up to 3 Prepared
+and member directory. The participant URL does not change. The current setup supports up to 3 Prepared
 Speakers, 10 Evaluators, and 10 Table Topics participants per meeting; these
 are application and Security Rules bounds.
 
@@ -309,6 +308,14 @@ feedback or rate-limit records; TTL cleanup applies only to rate-limit records. 
 delivery phase confirms actual delivery; there is no permanent feedback archive
 or history UI.
 
+### Votes
+
+Votes are stored at `clubs/{clubId}/votes/{voteId}` by the `submitVote` Cloud
+Function, which shares the origin checks and limits above but allows about
+300 votes per 10-minute window. Each browser has one vote per award, and voting again
+replaces it. Admins read votes to see results; attendees cannot. See
+[SCHEMA.md](SCHEMA.md) for the fields and winner slots.
+
 ### Local Functions emulator
 
 The development frontend uses the deployed development endpoint by default:
@@ -318,7 +325,8 @@ https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback
 ```
 
 The configured endpoint is available as
-`window.firebaseServices.feedbackEndpoint`. For Emulator testing, open the static
+`window.firebaseServices.feedbackEndpoint`, and the voting one, which ends in
+`submitVote`, as `voteEndpoint`. For Emulator testing, open the static
 app with `?feedbackMode=emulator`, or set
 `window.firebaseServices.feedbackMode = "emulator"` before loading
 `app/public/firebase.js`. Emulator mode selects:
@@ -355,7 +363,7 @@ Firebase project. Before deployment, a project owner should review costs and
 run emulator tests, then manually deploy:
 
 ```bash
-firebase deploy --only functions:submitFeedback,firestore:rules --project tm-meeting-companion-dev
+firebase deploy --only functions:submitFeedback,functions:submitVote,firestore:rules --project tm-meeting-companion-dev
 ```
 
 After deployment, the browser bootstrap selects the deployed HTTPS endpoint
@@ -380,7 +388,7 @@ app/
   package.json                 # Local server scripts
   functions/
     package.json               # Firebase Admin/Functions dependencies
-    index.js                   # Trusted feedback submission endpoint
+    index.js                   # Trusted feedback and vote submission endpoints
   public/
     styles.css                 # Styling
     firebase.js                # Firebase app, Auth, and Firestore initialization
@@ -388,6 +396,7 @@ app/
     memberService.js           # Authorized, club-scoped Firestore member operations
     meetingService.js          # Public-safe current meeting and Admin writes
     feedbackService.js         # Trusted persistent feedback submission client
+    voteService.js             # Vote submission and Admin vote reading
     data.js                    # Synthetic in-memory meeting demo; no member directory
     state.js                   # In-memory application state
     router.js                  # Hash-based navigation
@@ -413,5 +422,5 @@ In the repository's Pages settings, select **Deploy from a branch** and publish
 the desired branch from **/ (root)**. The root entry point uses relative asset
 paths so it also works under a GitHub Pages project subpath. This publishes a
 static app with Firebase-backed Admin authentication and current meeting
-configuration; Firebase Hosting is not used. Feedback and voting activity
-remains local to each browser session.
+configuration; Firebase Hosting is not used. The admin
+Feedback view remains local to each browser session.

@@ -4,8 +4,8 @@ What data the app keeps, its shape, and who can read or change it.
 
 > Update this file in the same commit as any change to a data shape or rule.
 > The code is the source of truth: [firestore.rules](firestore.rules) for admins,
-> members, meetings and participants; [submitFeedback](app/functions/index.js)
-> for feedback and its rate limit; [state.js](app/public/state.js) for votes.
+> members, meetings and participants; [submitFeedback and submitVote](app/functions/index.js)
+> for feedback, votes and their rate limits.
 
 ## Overview
 
@@ -19,10 +19,12 @@ erDiagram
     CLUB ||--o{ MEMBER : "members/{memberId}"
     CLUB ||--o| MEETING : "publicMeeting/current"
     CLUB ||--o{ FEEDBACK : "feedback/{feedbackId}"
-    CLUB ||--o{ RATE_LIMIT : "feedbackRateLimits/{ipHash}"
+    CLUB ||--o{ VOTE : "votes/{voteId}"
+    CLUB ||--o{ RATE_LIMIT : "feedbackRateLimits/{id}"
     MEETING ||--o{ PARTICIPANT : "participants/{id}"
     MEMBER |o--o{ PARTICIPANT : "takes a role as"
     MEMBER ||--o{ FEEDBACK : "receives"
+    PARTICIPANT ||--o{ VOTE : "gets"
 
     ADMIN {
         active boolean "must be true"
@@ -43,6 +45,9 @@ erDiagram
         generalEvaluator string "participant ID or null"
         evaluators list "max 10 participant IDs"
         tableTopicsParticipants list "max 10 participant IDs"
+        bestSpeaker list "winners, null until finished"
+        bestEvaluator list "winners, null until finished"
+        bestTableTopics list "winners, null until finished"
         revision integer "+1 on every change"
         meetingGeneration integer "+1 on reset"
         updatedAt timestamp
@@ -64,16 +69,17 @@ erDiagram
         createdAt timestamp
         deliveryStatus string "always pending today"
     }
+    VOTE {
+        meetingGeneration integer
+        category string "one of the three awards"
+        participantId string "member:ID or guest:ID"
+    }
     RATE_LIMIT {
-        count integer "max 60 per window"
+        count integer "max 60 feedback or 300 votes"
         windowStartAt timestamp
         expiresAt timestamp "after 10 minutes"
     }
 ```
-
-**Votes are not in Firestore.** They exist only in the voter's browser memory and
-are lost on refresh: `id`, `categoryId` (`best-speaker`, `best-evaluator` or
-`best-table-topics`), `candidateId`, `candidateName`, `timestamp`.
 
 ## Who can access what
 
@@ -81,12 +87,13 @@ are lost on refresh: `id`, `categoryId` (`best-speaker`, `best-evaluator` or
 flowchart LR
     Attendee["Attendee<br/>no sign-in"]
     Admin["Club admin<br/>Google sign-in"]
-    Function["submitFeedback<br/>function"]
+    Function["submitFeedback and<br/>submitVote functions"]
 
     subgraph Rules["Checked by firestore.rules"]
         Admins[(admins)]
         Members[(members)]
         Meeting[("publicMeeting/current<br/>+ participants")]
+        Votes[(votes)]
     end
     subgraph Server["Closed to every browser"]
         Feedback[(feedback)]
@@ -94,11 +101,13 @@ flowchart LR
     end
 
     Attendee -->|read| Meeting
-    Attendee -->|send feedback| Function
+    Attendee -->|send feedback, vote| Function
     Admin -->|read own record| Admins
     Admin -->|read, create, update| Members
     Admin -->|read, write| Meeting
+    Admin -->|read| Votes
     Function -->|read| Meeting
+    Function -->|write| Votes
     Function -->|read, write| Feedback
     Function -->|read, write| Limits
 ```
@@ -109,12 +118,13 @@ flowchart LR
 | `members` | Club admin | Club admin | Club admin | Nobody |
 | `publicMeeting/current` | Everyone | Club admin | Club admin | Nobody |
 | `participants` | Everyone, if in the current meeting | Club admin | Club admin | Club admin, once out of the meeting |
+| `votes` | Club admin | Function | Function, when voting again | Nobody |
 | `feedback` | Function | Function | Nobody | Nobody |
 | `feedbackRateLimits` | Function | Function | Function | Automatic expiry |
 
 - A **club admin** has a record in that club with `active: true` and `role: "admin"`.
 - Any path not listed is blocked for browsers.
-- The function and the Firebase Console bypass `firestore.rules`.
+- The functions and the Firebase Console bypass `firestore.rules`.
 - Automatic expiry works only if TTL is set up in the Firebase Console.
 
 ## Rules by data type
@@ -139,7 +149,23 @@ stateDiagram-v2
 - `revision` starts at 1 and goes up by exactly 1 on each change, so two admins
   can't overwrite each other.
 - `meetingGeneration` can go up only when the meeting becomes `ready` and empty.
-- `meetingGeneration` may be missing in older records.
+- `meetingGeneration` and the three winner slots may be missing in older records.
+- **Winner slots** (`bestSpeaker`, `bestEvaluator`, `bestTableTopics`) change like this:
+
+| When | Value |
+|---|---|
+| `ready` or `active` | `null` |
+| `finished`, one winner | List with one participant document ID |
+| `finished`, tie | List with every tied participant |
+| `finished`, nobody voted | Empty list |
+| After reset | `null` |
+
+- Winners must be in the list of candidates for that award. Once saved, they
+  can't change until reset.
+- *App only:* Finish Meeting first closes voting, then counts the votes and saves
+  the winners. If the count fails, the slots stay `null` and the admin can retry.
+- Winners are public, like the rest of the meeting. Vote counts are not. The
+  attendee screens don't show the winners yet.
 - *App only:* the order of the states, and no person twice in the same role.
 
 ### Participant
@@ -160,6 +186,21 @@ stateDiagram-v2
 | General Evaluator | No | Yes | None |
 | Evaluator | No | No | Best Evaluator |
 | Table Topics Speaker | Yes | No | Best Table Topics Speaker |
+
+### Vote
+
+- `category` is `best-speaker`, `best-evaluator` or `best-table-topics`.
+- The meeting must be active and in the same generation, and the participant must
+  be in the list for that award. Guests can win Best Table Topics Speaker.
+- The document ID is a hash of club, generation, category and a random token kept
+  in the voter's browser. So each browser has one vote per award, and voting again
+  replaces it. The token itself is not saved.
+- One vote per browser is not one per person: another browser, or clearing its
+  data, allows another vote.
+- `participantId` is the person, as in the participant document.
+- Limit: about 300 votes in 10 minutes per IP and club, because a club shares one
+  Wi-Fi. Votes and feedback are counted separately.
+- Reset does not delete votes. Results use only the current generation.
 
 ### Feedback
 
