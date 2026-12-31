@@ -57,6 +57,7 @@ const PUBLIC_ERRORS = new Map([
   ['stale-generation', ['stale-generation', null, 409]],
   ['ineligible-recipient', ['ineligible-recipient', null, 422]],
   ['invalid-vote', ['invalid-vote', null, 400]],
+  ['voting-closed', ['voting-closed', null, 409]],
   ['ineligible-candidate', ['ineligible-candidate', null, 422]],
 ]);
 
@@ -273,8 +274,8 @@ export async function processVote(payload, ip = 'unknown', firestore = db) {
       throw submissionError('missing-meeting', 'The meeting is not active.');
     }
     const meeting = meetingSnapshot.data();
-    if (meeting.status !== 'active') {
-      throw submissionError('meeting-not-active', 'Voting is closed.');
+    if (meeting.status !== 'active' || meeting.votingClosed === true) {
+      throw submissionError('voting-closed', 'Voting is closed.');
     }
     if (meeting.meetingGeneration !== input.meetingGeneration) {
       throw submissionError('stale-generation', 'This meeting has changed. Reload the meeting and retry.');

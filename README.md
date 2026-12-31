@@ -54,8 +54,9 @@ signing out. The **Admin** link returns signed-in admins to the dashboard;
 
 Admins can update members and meeting participants, view shared voting results
 and the feedback recorded in the current browser session, and start, finish, or
-reset the meeting. Finishing closes voting, counts the votes, and saves the
-winners. To select multiple members in meeting setup, use Ctrl/Command-click.
+reset the meeting. **Close Voting** stops votes, counts them, and saves the
+winners while feedback stays open. Finishing the meeting does the same if voting
+is still open. To select multiple members in meeting setup, use Ctrl/Command-click.
 Enter each guest on a separate line. Reset clears the persisted meeting
 configuration and this browser session's feedback, and starts a new vote count.
 

@@ -45,9 +45,10 @@ erDiagram
         generalEvaluator string "participant ID or null"
         evaluators list "max 10 participant IDs"
         tableTopicsParticipants list "max 10 participant IDs"
-        bestSpeaker list "winners, null until finished"
-        bestEvaluator list "winners, null until finished"
-        bestTableTopics list "winners, null until finished"
+        votingClosed boolean "stops votes, feedback continues"
+        bestSpeaker list "winners, null until voting closes"
+        bestEvaluator list "winners, null until voting closes"
+        bestTableTopics list "winners, null until voting closes"
         revision integer "+1 on every change"
         meetingGeneration integer "+1 on reset"
         updatedAt timestamp
@@ -140,8 +141,12 @@ flowchart LR
 
 ```mermaid
 stateDiagram-v2
+    state "active, voting open" as active
+    state "active, voting closed" as closed
     [*] --> ready
     ready --> active: Start meeting
+    active --> closed: Close Voting
+    closed --> finished: Finish Meeting
     active --> finished: Finish Meeting
     finished --> ready: Reset, meetingGeneration +1
 ```
@@ -149,20 +154,22 @@ stateDiagram-v2
 - `revision` starts at 1 and goes up by exactly 1 on each change, so two admins
   can't overwrite each other.
 - `meetingGeneration` can go up only when the meeting becomes `ready` and empty.
-- `meetingGeneration` and the three winner slots may be missing in older records.
+- `votingClosed` is `false` until the admin closes voting or finishes the meeting.
+  It can't reopen until reset. Feedback stays open until the meeting finishes.
+- `meetingGeneration`, `votingClosed` and the winner slots may be missing in older records.
 - **Winner slots** (`bestSpeaker`, `bestEvaluator`, `bestTableTopics`) change like this:
 
 | When | Value |
 |---|---|
-| `ready` or `active` | `null` |
-| `finished`, one winner | List with one participant document ID |
-| `finished`, tie | List with every tied participant |
-| `finished`, nobody voted | Empty list |
+| Voting still open | `null` |
+| Voting closed, one winner | List with one participant document ID |
+| Voting closed, tie | List with every tied participant |
+| Voting closed, nobody voted | Empty list |
 | After reset | `null` |
 
 - Winners must be in the list of candidates for that award. Once saved, they
   can't change until reset.
-- *App only:* Finish Meeting first closes voting, then counts the votes and saves
+- *App only:* Close Voting first stops new votes, then counts the votes and saves
   the winners. If the count fails, the slots stay `null` and the admin can retry.
 - Winners are public, like the rest of the meeting. Vote counts are not. The
   attendee screens don't show the winners yet.
@@ -190,8 +197,8 @@ stateDiagram-v2
 ### Vote
 
 - `category` is `best-speaker`, `best-evaluator` or `best-table-topics`.
-- The meeting must be active and in the same generation, and the participant must
-  be in the list for that award. Guests can win Best Table Topics Speaker.
+- The meeting must be active, with voting open and the same generation, and the
+  participant must be in the list for that award. Guests can win Best Table Topics Speaker.
 - The document ID is a hash of club, generation, category and a random token kept
   in the voter's browser. So each browser has one vote per award, and voting again
   replaces it. The token itself is not saved.

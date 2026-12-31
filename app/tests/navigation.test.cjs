@@ -36,6 +36,18 @@ test('participant screens remain public and link to the appropriate Admin entry 
   }
 });
 
+test('closed voting hides the vote links and form but keeps feedback open', () => {
+  const app = appContext();
+  vm.runInContext("state.meeting.status = 'active'; router.pageParams = { categoryId: 'best-speaker' }", app);
+  assert.match(app.renderAttendeePage(), /#vote\//);
+  assert.match(app.renderVotingPage(), /id="votingForm"/);
+  vm.runInContext('state.meeting.votingClosed = true', app);
+  assert.match(app.renderAttendeePage(), /Voting is closed/);
+  assert.match(app.renderAttendeePage(), /#feedback\//);
+  assert.doesNotMatch(app.renderAttendeePage(), /#vote\//);
+  assert.doesNotMatch(app.renderVotingPage(), /id="votingForm"/);
+});
+
 test('feedback routes resolve raw and canonical member recipient IDs', () => {
   const app = appContext();
   vm.runInContext(`

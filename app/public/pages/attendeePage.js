@@ -103,11 +103,13 @@ function renderAttendeePage() {
           <!-- Vote Section -->
           <div class="section">
             <h2>Vote</h2>
-            <p class="section-description">Recognize the speakers and evaluators who inspired you.</p>
+            <p class="section-description">${state.meeting.votingClosed
+              ? 'Voting is closed. You can still give feedback.'
+              : 'Recognize the speakers and evaluators who inspired you.'}</p>
             <div class="space-y-3">
   `;
 
-  categories.forEach((category) => {
+  if (!state.meeting.votingClosed) categories.forEach((category) => {
     html += `
       <a href="#vote/${category.id}" class="vote-option">
         <span class="font-semibold">${category.name}</span>

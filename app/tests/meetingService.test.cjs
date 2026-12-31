@@ -235,7 +235,7 @@ test('older participant records that still store meetingRole load normally', asy
   assert.equal('meetingRole' in harness.documents.get(speakerPath), false);
 });
 
-test('winner slots stay null until the meeting finishes, then round-trip as references', async () => {
+test('winner slots stay null until voting closes, then round-trip as references', async () => {
   const harness = createHarness({ existingDocument: storedMeeting({ status: 'active' }) });
   const currentPath = 'clubs/doral/publicMeeting/current';
   const winners = { bestSpeaker: ['member:member-speaker-1'], bestEvaluator: [], bestTableTopics: ['guest:guest-local-1'] };
@@ -246,9 +246,11 @@ test('winner slots stay null until the meeting finishes, then round-trip as refe
     (error) => error.code === 'invalid-meeting'
   );
 
-  const finished = await harness.service.updateStatus('finished', 1, active.meeting);
+  const closed = await harness.service.closeVoting(1, active.meeting);
+  assert.equal(harness.documents.get(currentPath).status, 'active');
+  assert.equal(harness.documents.get(currentPath).votingClosed, true);
   assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
-  await harness.service.saveWinners(winners, 2, finished.meeting);
+  await harness.service.saveWinners(winners, 2, closed.meeting);
   const stored = harness.documents.get(currentPath);
   assert.deepEqual([...stored.bestSpeaker], ['participant_prepared_speaker_member_member-speaker-1']);
   assert.equal(stored.bestEvaluator.length, 0);
@@ -262,9 +264,20 @@ test('winner slots stay null until the meeting finishes, then round-trip as refe
     /must keep their role/
   );
 
-  await harness.service.resetMeeting(3, loaded.meeting);
+  const finished = await harness.service.updateStatus('finished', 3, loaded.meeting);
+  assert.deepEqual([...finished.meeting.bestSpeaker], winners.bestSpeaker);
+  await harness.service.resetMeeting(4, finished.meeting);
   assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
+  assert.equal(harness.documents.get(currentPath).votingClosed, false);
   assert.equal(harness.documents.get(currentPath).meetingGeneration, 2);
+});
+
+test('finishing with voting still open closes it too', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ status: 'active' }) });
+  const { meeting: active } = await harness.service.loadCurrentMeeting();
+  assert.equal(active.votingClosed, false);
+  await harness.service.updateStatus('finished', 1, active);
+  assert.equal(harness.documents.get('clubs/doral/publicMeeting/current').votingClosed, true);
 });
 
 test('saving without changes keeps the meeting generation', async () => {
@@ -310,6 +323,7 @@ test('meeting writes use an explicit public allowlist and namespace participant 
     'toastmaster',
     'topicsmaster',
     'updatedAt',
+    'votingClosed',
   ]);
   assert.match(document.preparedSpeakers[0], /^participant_prepared_speaker_/);
   assert.equal(speaker.participantId, 'member:member-speaker-1');

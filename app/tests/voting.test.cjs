@@ -83,8 +83,11 @@ test('votes are rejected for wrong candidates, closed or old meetings, and bad i
   await rejects({ voterToken: 'short' }, 'invalid-vote');
   await rejects({ voterName: 'Ana' }, 'unexpected-fields');
   await rejects({ meetingGeneration: 1 }, 'stale-generation');
+  meeting.votingClosed = true;
+  await rejects({}, 'voting-closed');
+  meeting.votingClosed = false;
   meeting.status = 'finished';
-  await rejects({}, 'meeting-not-active');
+  await rejects({}, 'voting-closed');
   assert.equal(votes().length, 0);
 });
 

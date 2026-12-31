@@ -26,7 +26,7 @@ When documents disagree, trust the code, then this file, then `README.md`.
 | Admin Google sign-in, member directory | Built, in Firestore |
 | Meeting setup and Ready -> Active -> Finished -> Reset | Built, live through Firestore |
 | Sending feedback | Built, through the `submitFeedback` function |
-| Voting and results | Built, through the `submitVote` function; winners are saved on finish |
+| Voting and results | Built, through the `submitVote` function; winners are saved when voting closes |
 | Admin view of feedback | **Partial:** shows only the current browser session |
 | Feedback emails | Not built; feedback stays `deliveryStatus: "pending"` |
 | More than one club | Data is separated by club, but `clubId` is fixed to `doral` |
@@ -71,8 +71,9 @@ Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under 
 
 - `revision` goes up by 1 on every meeting change and prevents overwrites.
 - `meetingGeneration` goes up on reset and rejects feedback for an old meeting.
+- `votingClosed` stops votes while feedback continues; finishing also closes voting.
 - `bestSpeaker`, `bestEvaluator` and `bestTableTopics` in the meeting are `null`
-  until it finishes, then a list of winners (several for a tie).
+  until voting closes, then a list of winners (several for a tie).
 - A participant document ID is person + role; `participantId` is the person.
 
 ## Rules for changes

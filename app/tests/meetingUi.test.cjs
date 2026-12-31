@@ -42,6 +42,10 @@ function createHarness({
         exists: true,
       };
     },
+    async closeVoting(revision, meeting) {
+      calls.push(['closeVoting', revision]);
+      return { meeting: { ...meeting, votingClosed: true }, revision: revision + 1, exists: true };
+    },
     async saveWinners(winners, revision, meeting) {
       calls.push(['saveWinners', winners, revision, meeting.status]);
       if (winnersError) throw winnersError;
@@ -272,6 +276,25 @@ test('Start, Finish, and Reset persist status and reset only local activity afte
   assert.equal(vm.runInContext('state.meetingRevision', harness.context), 6);
   assert.equal(harness.calls.filter(([name]) => name === 'updateStatus').length, 2);
   assert.equal(harness.calls.filter(([name]) => name === 'resetMeeting').length, 1);
+});
+
+test('Close Voting saves the winners while the meeting stays active, and Finish keeps them', async () => {
+  const harness = createHarness({
+    currentPage: 'admin-dashboard',
+    votes: [{ category: 'best-speaker', participantId: 'member:demo-speaker-1' }],
+  });
+  vm.runInContext("state.meetingRevision = 2; state.meeting.status = 'active'", harness.context);
+  await loadAdminView(harness);
+
+  await harness.content.listeners.click({ target: { closest: () => actionButton('close-voting') } });
+  assert.deepEqual(harness.calls.map(([name]) => name), ['closeVoting', 'listVotes', 'saveWinners']);
+  assert.equal(vm.runInContext('state.meeting.status', harness.context), 'active');
+  assert.match(harness.content.innerHTML, /Voting: Closed/);
+  assert.doesNotMatch(harness.content.innerHTML, /data-action="(close-voting|save-winners)"/);
+
+  await harness.content.listeners.click({ target: { closest: () => actionButton('finish') } });
+  assert.deepEqual(harness.calls.map(([name]) => name).slice(3), ['updateStatus']);
+  assert.equal(vm.runInContext('state.meeting.bestSpeaker[0]', harness.context), 'member:demo-speaker-1');
 });
 
 test('if winners cannot be saved the meeting stays finished and the count can be retried', async () => {

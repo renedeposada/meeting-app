@@ -9,6 +9,7 @@ const MEETING_FIELDS = [
   'generalEvaluator',
   'evaluators',
   'tableTopicsParticipants',
+  'votingClosed',
   'bestSpeaker',
   'bestEvaluator',
   'bestTableTopics',
@@ -18,9 +19,9 @@ const MEETING_FIELDS = [
 ];
 // Missing in meetings saved by older versions.
 const OPTIONAL_MEETING_FIELDS = new Set([
-  'meetingGeneration', 'bestSpeaker', 'bestEvaluator', 'bestTableTopics',
+  'meetingGeneration', 'votingClosed', 'bestSpeaker', 'bestEvaluator', 'bestTableTopics',
 ]);
-// Winner slots: null until the meeting finishes, then a list of participant IDs.
+// Winner slots: null until voting closes, then a list of participant IDs.
 const WINNER_FIELDS = {
   bestSpeaker: { list: 'preparedSpeakers', role: 'Prepared Speaker', max: 3 },
   bestEvaluator: { list: 'evaluators', role: 'Evaluator', max: 10 },
@@ -62,6 +63,7 @@ function emptyMeetingConfiguration() {
     generalEvaluator: null,
     evaluators: [],
     tableTopicsParticipants: [],
+    votingClosed: false,
     bestSpeaker: null,
     bestEvaluator: null,
     bestTableTopics: null,
@@ -134,16 +136,19 @@ function normalizeMeetingConfiguration(value) {
       'Table Topics Speaker',
       { max: 10, allowGuests: true }
     ),
+    // Finishing the meeting always closes voting too.
+    votingClosed: value.status === 'finished'
+      || (value.status === 'active' && value.votingClosed === true),
   };
   Object.entries(WINNER_FIELDS).forEach(([field, { list }]) => {
-    meeting[field] = normalizeWinners(value[field], meeting[list], meeting.status);
+    meeting[field] = normalizeWinners(value[field], meeting[list], meeting.votingClosed);
   });
   return meeting;
 }
 
-function normalizeWinners(value, candidates, status) {
+function normalizeWinners(value, candidates, votingClosed) {
   if (value === null || value === undefined) return null;
-  if (status !== 'finished' || !Array.isArray(value) || new Set(value).size !== value.length) {
+  if (!votingClosed || !Array.isArray(value) || new Set(value).size !== value.length) {
     throw meetingError('invalid-meeting', 'The meeting winners are invalid.');
   }
   if (!value.every((id) => candidates.some((candidate) => candidate.participantId === id))) {
@@ -212,6 +217,7 @@ function serializeMeeting(meeting, revision) {
       generalEvaluator: reference(meeting.generalEvaluator, 'General Evaluator'),
       evaluators: references(meeting.evaluators, 'Evaluator'),
       tableTopicsParticipants: references(meeting.tableTopicsParticipants, 'Table Topics Speaker'),
+      votingClosed: meeting.votingClosed,
       ...serializeWinners(meeting),
       revision,
     },
@@ -285,6 +291,7 @@ function parseMeetingReferences(value) {
         true
       ),
     },
+    votingClosed: value.votingClosed,
     winners: parseWinners(value),
     status: value.status,
   };
@@ -342,6 +349,7 @@ function participantListFromReferences(
 function hydrateMeeting(references, documents) {
   return normalizeMeetingConfiguration({
     ...references.winners,
+    votingClosed: references.votingClosed,
     status: references.status,
     preparedSpeakers: participantListFromReferences(
       references.references.preparedSpeakers,
@@ -660,6 +668,10 @@ class MeetingService {
       throw meetingError('invalid-meeting', 'Select a valid meeting status.');
     }
     return this.transact(expectedRevision, (meeting) => ({ ...meeting, status }), currentMeeting);
+  }
+
+  closeVoting(expectedRevision, currentMeeting) {
+    return this.transact(expectedRevision, (meeting) => ({ ...meeting, votingClosed: true }), currentMeeting);
   }
 
   saveWinners(winners, expectedRevision, currentMeeting) {

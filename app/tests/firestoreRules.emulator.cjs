@@ -499,7 +499,7 @@ test('meeting rules accept maximum participant counts through update and reset',
 
   // Finish, then save the largest possible tie in every award.
   for (const [revision, changes] of [
-    [3, { status: 'finished', bestSpeaker: null, bestEvaluator: null, bestTableTopics: null }],
+    [3, { status: 'finished', votingClosed: true, bestSpeaker: null, bestEvaluator: null, bestTableTopics: null }],
     [4, {
       bestSpeaker: maximumMeeting.preparedSpeakers,
       bestEvaluator: evaluators,
@@ -534,6 +534,7 @@ test('meeting rules accept maximum participant counts through update and reset',
         bestSpeaker: null,
         bestEvaluator: null,
         bestTableTopics: null,
+        votingClosed: false,
         revision: 5,
         meetingGeneration: 2,
       }),
@@ -629,7 +630,7 @@ test('older participant records with meetingRole stay readable until rewritten',
   assert.equal('meetingRole' in rewritten.data(), false);
 });
 
-test('winner slots open only after the meeting finishes and cannot be changed', async () => {
+test('winner slots open only after voting closes and cannot be changed', async () => {
   const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
   const reference = doc(firestore, 'clubs/doral/publicMeeting/current');
   const speaker = 'participant_prepared_speaker_member_test-speaker';
@@ -643,7 +644,11 @@ test('winner slots open only after the meeting finishes and cannot be changed', 
   })));
   await assertFails(update(2, { bestSpeaker: [speaker] }));
   await assertFails(update(2, { bestSpeaker: [] }));
-  await assertSucceeds(update(2, { status: 'finished' }));
+  await assertFails(update(2, { status: 'finished', bestSpeaker: [speaker] }));
+  await assertFails(update(2, { votingClosed: 'yes' }));
+  await assertFails(update(2, { status: 'ready', votingClosed: true }));
+  await assertSucceeds(update(2, { votingClosed: true }));
+  await assertFails(update(3, { votingClosed: false }));
 
   await assertFails(update(3, { bestSpeaker: ['participant_evaluator_member_test-evaluator'] }));
   await assertFails(update(3, { bestSpeaker: speaker }));
@@ -655,7 +660,9 @@ test('winner slots open only after the meeting finishes and cannot be changed', 
   }));
   await assertFails(update(4, { bestSpeaker: [] }));
   await assertFails(update(4, { bestSpeaker: null }));
-  await assertFails(update(4, { status: 'active' }));
+  await assertFails(update(4, { votingClosed: false }));
+  await assertSucceeds(update(4, { status: 'finished' }));
+  await assertFails(update(5, { bestSpeaker: [] }));
 });
 
 test('only the club Admin reads votes and no browser writes them', async () => {

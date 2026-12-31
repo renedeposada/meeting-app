@@ -90,18 +90,25 @@ function renderMeetingControlSection() {
     </div>`;
   }
 
-  const { status } = state.meeting;
+  const { status, votingClosed } = state.meeting;
+  const saveWinnersButton = hasSavedWinners()
+    ? ''
+    : '<button type="button" data-action="save-winners" class="btn btn-primary">Count votes and save winners</button>';
   const actions = {
     ready: '<button type="button" data-action="start" class="btn btn-success">Start meeting</button>',
-    active: '<button type="button" data-action="finish" class="btn btn-danger">Finish Meeting</button>',
+    active: `${votingClosed
+      ? saveWinnersButton
+      : '<button type="button" data-action="close-voting" class="btn btn-primary">Close Voting</button>'}
+      <button type="button" data-action="finish" class="btn btn-danger">Finish Meeting</button>`,
     finished: `<p class="text-muted">Feedback delivery is not available in this local prototype.</p>
-      ${hasSavedWinners() ? '' : '<button type="button" data-action="save-winners" class="btn btn-primary">Count votes and save winners</button>'}
+      ${saveWinnersButton}
       <button type="button" data-action="reset" class="btn btn-warning">Reset for New Meeting</button>`,
   };
   return `
     <div class="card">
       <h2>Meeting Control</h2>
       <p class="font-semibold mb-4">Status: ${escapeHtml(status.toUpperCase())}</p>
+      ${status === 'active' ? `<p class="mb-4">Voting: ${votingClosed ? 'Closed' : 'Open'}</p>` : ''}
       ${actions[status].replaceAll('<button', `<button ${meetingUi.actionSaving ? 'disabled' : ''}`)}
       <p class="${meetingUi.actionMessageIsError ? 'text-error' : 'text-success'}" role="${meetingUi.actionMessageIsError ? 'alert' : 'status'}">${escapeHtml(meetingUi.actionMessage)}</p>
       ${meetingUi.actionConflict
@@ -329,7 +336,7 @@ async function loadVoteResults() {
   refreshCurrentAdminContent();
 }
 
-// Runs after the meeting is finished, so no vote can arrive after the count.
+// Runs after voting is closed, so no vote can arrive after the count.
 async function countVotesAndSaveWinners() {
   state.votes = await voteService.listVotes(state.meetingGeneration);
   state.applyMeetingSnapshot(await meetingService.saveWinners(
@@ -347,38 +354,46 @@ async function performMeetingAction(action) {
   meetingUi.actionConflict = false;
   refreshAdminPage();
 
-  let finished = false;
+  let countingVotes = false;
   try {
     if (action === 'save-winners') {
-      finished = true;
+      countingVotes = true;
       await countVotesAndSaveWinners();
       meetingUi.actionSaving = false;
       meetingUi.actionMessage = 'Winners saved. See Results.';
       refreshAdminPage();
       return;
     }
-    const result = action === 'reset'
-      ? await meetingService.resetMeeting(state.meetingRevision, state.meeting)
-      : await meetingService.updateStatus(
+    let result;
+    if (action === 'reset') {
+      result = await meetingService.resetMeeting(state.meetingRevision, state.meeting);
+    } else if (action === 'close-voting') {
+      result = await meetingService.closeVoting(state.meetingRevision, state.meeting);
+    } else {
+      result = await meetingService.updateStatus(
         action === 'start' ? 'active' : 'finished',
         state.meetingRevision,
         state.meeting
       );
+    }
     state.applyMeetingSnapshot(result);
     if (action === 'reset') state.clearLocalActivity();
-    if (action === 'finish') {
-      finished = true;
+    if ((action === 'finish' || action === 'close-voting') && !hasSavedWinners()) {
+      countingVotes = true;
       await countVotesAndSaveWinners();
     }
     meetingUi.actionSaving = false;
-    meetingUi.actionMessage = action === 'reset'
-      ? 'Meeting reset for the next meeting.'
-      : action === 'start' ? 'Meeting started.' : 'Meeting finished and winners saved. See Results.';
+    meetingUi.actionMessage = {
+      reset: 'Meeting reset for the next meeting.',
+      start: 'Meeting started.',
+      'close-voting': 'Voting closed and winners saved. See Results.',
+      finish: 'Meeting finished and winners saved. See Results.',
+    }[action];
     meetingUi.actionMessageIsError = false;
     refreshAdminPage();
   } catch (error) {
     meetingUi.actionSaving = false;
-    meetingUi.actionMessage = finished
+    meetingUi.actionMessage = countingVotes
       ? `Voting is closed, but the winners were not saved. ${error.message}`
       : error.message;
     meetingUi.actionMessageIsError = true;
@@ -471,6 +486,8 @@ function attachAdminEventListeners() {
     const action = button.dataset.action;
     if (action === 'start') {
       await performMeetingAction('start');
+    } else if (action === 'close-voting' && confirm('Close voting? It cannot be reopened in this meeting. Feedback stays open.')) {
+      await performMeetingAction('close-voting');
     } else if (action === 'finish' && confirm('Finish this meeting? Feedback and voting will close.')) {
       await performMeetingAction('finish');
     }     else if (action === 'reset' && confirm('Reset for a new meeting? Current participants, votes, and results will be cleared. Previously submitted feedback is preserved for future delivery.')) {

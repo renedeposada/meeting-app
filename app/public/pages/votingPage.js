@@ -1,7 +1,7 @@
 // Voting Form Page
 function renderVotingPage() {
   const { categoryId } = router.pageParams;
-  if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
+  if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active' || state.meeting.votingClosed) {
     return renderAttendeePage();
   }
   const category = state.getVotingCategories().find((c) => c.id === categoryId);

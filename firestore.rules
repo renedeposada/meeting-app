@@ -93,11 +93,11 @@ service cloud.firestore {
         && hasValidParticipantValues(data, participantDocumentId);
     }
 
-    // null until the meeting finishes, then the winners' participant document IDs:
+    // null until voting closes, then the winners' participant document IDs:
     // several for a tie, none if nobody voted.
     function hasValidWinners(data, winners, candidates) {
       return winners == null
-        || (data.status == "finished"
+        || (data.get("votingClosed", false) == true
           && winners is list
           && winners.size() <= candidates.size()
           && candidates.hasAll(winners));
@@ -107,9 +107,11 @@ service cloud.firestore {
       return before == null || before == after;
     }
 
-    function keepsAllSavedWinners(before, after) {
-      return after.status != "finished"
-        || (keepsSavedWinners(before.get("bestSpeaker", null), after.get("bestSpeaker", null))
+    // Closed voting and saved winners last until the meeting is reset to ready.
+    function keepsVotingResult(before, after) {
+      return after.status == "ready"
+        || ((before.get("votingClosed", false) == false || after.get("votingClosed", false) == true)
+          && keepsSavedWinners(before.get("bestSpeaker", null), after.get("bestSpeaker", null))
           && keepsSavedWinners(before.get("bestEvaluator", null), after.get("bestEvaluator", null))
           && keepsSavedWinners(before.get("bestTableTopics", null), after.get("bestTableTopics", null)));
     }
@@ -118,7 +120,7 @@ service cloud.firestore {
       return data.keys().hasOnly([
           "status", "preparedSpeakers", "toastmaster", "topicsmaster",
           "generalEvaluator", "evaluators", "tableTopicsParticipants",
-          "bestSpeaker", "bestEvaluator", "bestTableTopics",
+          "votingClosed", "bestSpeaker", "bestEvaluator", "bestTableTopics",
           "revision", "meetingGeneration", "updatedAt"
         ])
         && data.keys().hasAll([
@@ -127,6 +129,8 @@ service cloud.firestore {
           "revision", "updatedAt"
         ])
         && data.status in ["ready", "active", "finished"]
+        && data.get("votingClosed", false) is bool
+        && (data.status != "ready" || data.get("votingClosed", false) == false)
         && hasValidParticipantRefs(data.preparedSpeakers, 3)
         && (data.toastmaster == null || hasValidParticipantRef(data.toastmaster))
         && (data.topicsmaster == null || hasValidParticipantRef(data.topicsmaster))
@@ -257,7 +261,7 @@ service cloud.firestore {
         && isClubAdmin(clubId)
         && hasValidMeetingFields(request.resource.data)
         && request.resource.data.revision == resource.data.revision + 1
-        && keepsAllSavedWinners(resource.data, request.resource.data)
+        && keepsVotingResult(resource.data, request.resource.data)
         && (
           (
             resource.data.keys().hasAny(["meetingGeneration"])
