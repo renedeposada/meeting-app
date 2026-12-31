@@ -14,6 +14,7 @@ All Firestore data lives under `clubs/{clubId}/`. The club ID is currently alway
 
 ```mermaid
 erDiagram
+    %% Fields are written name first, then type.
     CLUB ||--o{ ADMIN : "admins/{uid}"
     CLUB ||--o{ MEMBER : "members/{memberId}"
     CLUB ||--o| MEETING : "publicMeeting/current"
@@ -26,56 +27,56 @@ erDiagram
     FEEDBACK ||--|| FEEDBACK_REQUEST : "has a receipt"
 
     ADMIN {
-        boolean active "must be true"
-        string role "must be admin"
+        active boolean "must be true"
+        role string "must be admin"
     }
     MEMBER {
-        string name "1-120 chars"
-        string email "private, max 254 chars"
-        boolean active
-        timestamp createdAt "never changes"
-        timestamp updatedAt
+        name string "1-120 chars"
+        email string "private, max 254 chars"
+        active boolean
+        createdAt timestamp "never changes"
+        updatedAt timestamp
     }
     MEETING {
-        string status "ready, active or finished"
-        list preparedSpeakers "max 3 participant IDs"
-        string toastmaster "participant ID or null"
-        string topicsmaster "participant ID or null"
-        string generalEvaluator "participant ID or null"
-        list evaluators "max 10 participant IDs"
-        list tableTopicsParticipants "max 10 participant IDs"
-        integer revision "+1 on every change"
-        integer meetingGeneration "+1 on reset"
-        timestamp updatedAt
+        status string "ready, active or finished"
+        preparedSpeakers list "max 3 participant IDs"
+        toastmaster string "participant ID or null"
+        topicsmaster string "participant ID or null"
+        generalEvaluator string "participant ID or null"
+        evaluators list "max 10 participant IDs"
+        tableTopicsParticipants list "max 10 participant IDs"
+        revision integer "+1 on every change"
+        meetingGeneration integer "+1 on reset"
+        updatedAt timestamp
     }
     PARTICIPANT {
-        string participantId "member:ID or guest:ID"
-        string displayName "public, 1-120 chars, no at sign"
-        string meetingRole "one of 6 roles"
-        boolean isGuest "Table Topics only"
-        integer meetingRevision "equals meeting revision"
+        participantId string "member:ID or guest:ID"
+        displayName string "public, 1-120 chars, no at sign"
+        meetingRole string "one of 6 roles"
+        isGuest boolean "Table Topics only"
+        meetingRevision integer "equals meeting revision"
     }
     FEEDBACK {
-        string clubId
-        integer meetingGeneration
-        string recipientId "participant document ID"
-        string positive "max 2000 chars"
-        string improvement "max 2000 chars"
-        string senderName "max 120 chars, null if anonymous"
-        timestamp createdAt
-        string deliveryStatus "always pending today"
+        clubId string
+        meetingGeneration integer
+        recipientId string "participant document ID"
+        positive string "max 2000 chars"
+        improvement string "max 2000 chars"
+        senderName string "max 120 chars, null if anonymous"
+        createdAt timestamp
+        deliveryStatus string "always pending today"
     }
     FEEDBACK_REQUEST {
-        string feedbackId
-        integer meetingGeneration
-        string payloadHash
-        timestamp createdAt
-        timestamp expiresAt "after 24 hours"
+        feedbackId string
+        meetingGeneration integer
+        payloadHash string
+        createdAt timestamp
+        expiresAt timestamp "after 24 hours"
     }
     RATE_LIMIT {
-        integer count "max 60 per window"
-        timestamp windowStartAt
-        timestamp expiresAt "after 10 minutes"
+        count integer "max 60 per window"
+        windowStartAt timestamp
+        expiresAt timestamp "after 10 minutes"
     }
 ```
 
