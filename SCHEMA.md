@@ -23,8 +23,8 @@ erDiagram
     CLUB ||--o{ RATE_LIMIT : "feedbackRateLimits/{ipHash}"
     MEETING ||--o{ PARTICIPANT : "participants/{id}"
     MEMBER |o--o{ PARTICIPANT : "takes a role as"
-    PARTICIPANT ||--o{ FEEDBACK : "receives"
-    FEEDBACK ||--|| FEEDBACK_REQUEST : "has a receipt"
+    MEMBER ||--o{ FEEDBACK : "receives"
+    FEEDBACK ||--o| FEEDBACK_REQUEST : "has a receipt for 24 hours"
 
     ADMIN {
         active boolean "must be true"
@@ -52,14 +52,14 @@ erDiagram
     PARTICIPANT {
         participantId string "member:ID or guest:ID"
         displayName string "public, 1-120 chars, no at sign"
-        meetingRole string "one of 6 roles"
         isGuest boolean "Table Topics only"
         meetingRevision integer "equals meeting revision"
     }
     FEEDBACK {
         clubId string
         meetingGeneration integer
-        recipientId string "participant document ID"
+        memberId string "who receives it"
+        role string "their role in that meeting"
         positive string "max 2000 chars"
         improvement string "max 2000 chars"
         senderName string "max 120 chars, null if anonymous"
@@ -156,10 +156,13 @@ stateDiagram-v2
 
 - The document ID is `participant_{role}_{member or guest}_{id}`, so one person
   with two roles has two documents with the same `participantId`.
-- The role in the document ID must match `meetingRole`.
+- The role isn't stored as a field: it comes from the meeting's lists, and the
+  document ID must be in the list for its role.
+- Older records may still have a `meetingRole` field. They stay readable, and the
+  next meeting change removes it.
 - Saved only together with a meeting change that includes that participant.
 
-| `meetingRole` | Guests | Gets feedback | Award |
+| Role | Guests | Gets feedback | Award |
 |---|---|---|---|
 | Prepared Speaker | No | Yes | Best Speaker |
 | Toastmaster | No | Yes | None |
@@ -188,6 +191,12 @@ flowchart TD
     Rate -->|Yes| Save([Saved as pending])
 ```
 
+- It points to the member, not the participant, because reset removes
+  participants. Guests can't receive feedback.
+- `role` is one of the four roles that get feedback. It is kept because reset
+  clears the meeting's lists.
+- Older feedback may have `recipientId`, a participant document ID that ends with
+  the member ID, instead of `memberId` and `role`.
 - At least one of `positive` or `improvement` must be filled in.
 - `senderName` is `null` unless the attendee adds it; it is never verified.
 - Reset does not delete feedback.

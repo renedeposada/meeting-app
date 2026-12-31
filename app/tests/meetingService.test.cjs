@@ -164,28 +164,24 @@ function existingParticipants() {
     'participant_prepared_speaker_member_member-speaker-1': {
       participantId: 'member:member-speaker-1',
       displayName: 'Sample Speaker',
-      meetingRole: 'Prepared Speaker',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_toastmaster_member_member-host-1': {
       participantId: 'member:member-host-1',
       displayName: 'Sample Host',
-      meetingRole: 'Toastmaster',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_evaluator_member_member-evaluator-1': {
       participantId: 'member:member-evaluator-1',
       displayName: 'Sample Evaluator',
-      meetingRole: 'Evaluator',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_table_topics_speaker_guest_guest-local-1': {
       participantId: 'guest:guest-local-1',
       displayName: 'Sample Guest',
-      meetingRole: 'Table Topics Speaker',
       isGuest: true,
       meetingRevision: 1,
     },
@@ -222,6 +218,21 @@ test('public meeting subscription reads only current public meeting participants
   assert.ok(harness.requestedPaths.every((item) => !item.includes('/members/')));
   unsubscribe();
   assert.equal(harness.listeners[0].active, false);
+});
+
+test('older participant records that still store meetingRole load normally', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting() });
+  const speakerPath = 'clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_member-speaker-1';
+  harness.documents.set(speakerPath, {
+    ...harness.documents.get(speakerPath),
+    meetingRole: 'Prepared Speaker',
+  });
+
+  const loaded = await harness.service.loadCurrentMeeting();
+  assert.equal(loaded.meeting.preparedSpeakers[0].name, 'Sample Speaker');
+
+  await harness.service.updateStatus('active', 1, meeting());
+  assert.equal('meetingRole' in harness.documents.get(speakerPath), false);
 });
 
 test('missing current meeting produces an empty Ready configuration', async () => {
@@ -261,6 +272,9 @@ test('meeting writes use an explicit public allowlist and namespace participant 
   assert.match(document.preparedSpeakers[0], /^participant_prepared_speaker_/);
   assert.equal(speaker.participantId, 'member:member-speaker-1');
   assert.equal(speaker.displayName, 'Sample Speaker');
+  assert.deepEqual(Object.keys(speaker).sort(), [
+    'displayName', 'isGuest', 'meetingRevision', 'participantId',
+  ]);
   assert.doesNotMatch(JSON.stringify([...harness.documents.values()]), /email|uid|private@example/i);
   assert.ok(harness.requestedPaths.every((item) => (
     item.startsWith('clubs/doral/publicMeeting/current')

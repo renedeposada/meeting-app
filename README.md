@@ -189,7 +189,8 @@ clubs/{clubId}/publicMeeting/current
 The parent document stores meeting status, revision, and role-qualified
 participant document references. Public-safe participant records are stored in
 its `participants` subcollection and contain only a participant ID, display
-name, meeting role, guest flag, and meeting revision. Attendees can read the
+name, guest flag, and meeting revision. Roles come from the lists in the
+parent document. Attendees can read the
 current meeting and only participant records referenced by it; they cannot
 list participant documents, read member records, or access Admin-only data.
 Participant display names are publicly visible to anyone accessing the
@@ -238,7 +239,7 @@ suite remains `npm test`.
 
 Written feedback is stored at `clubs/{clubId}/feedback/{feedbackId}` by the
 trusted `submitFeedback` Cloud Function. Documents contain the club ID,
-meeting generation, eligible public participant reference, positive feedback,
+meeting generation, recipient member ID and role, positive feedback,
 improvement suggestion, optional voluntary sender name, server timestamp, and
 `deliveryStatus: pending`. The optional sender name is never identity-verified.
 Attendees do not authenticate, and recipient email addresses are never copied

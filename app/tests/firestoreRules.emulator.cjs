@@ -66,13 +66,12 @@ function validMember(overrides = {}) {
   };
 }
 
-function publicParticipant(referenceId, participantId, displayName, meetingRole, isGuest = false) {
+function publicParticipant(referenceId, participantId, displayName, isGuest = false) {
   return {
     referenceId,
     data: {
       participantId,
       displayName,
-      meetingRole,
       isGuest,
       meetingRevision: 1,
     },
@@ -100,20 +99,17 @@ function defaultPublicParticipants() {
     publicParticipant(
       'participant_prepared_speaker_member_test-speaker',
       'member:test-speaker',
-      'Test Speaker',
-      'Prepared Speaker'
+      'Test Speaker'
     ),
     publicParticipant(
       'participant_evaluator_member_test-evaluator',
       'member:test-evaluator',
-      'Test Evaluator',
-      'Evaluator'
+      'Test Evaluator'
     ),
     publicParticipant(
       'participant_table_topics_speaker_guest_test-guest',
       'guest:test-guest',
       'Test Guest',
-      'Table Topics Speaker',
       true
     ),
   ];
@@ -298,7 +294,7 @@ test('public attendees can read only the current public meeting, never private m
   );
   const participantSnapshot = await assertSucceeds(getDoc(participantReference));
   assert.equal(participantSnapshot.data().displayName, 'Test Speaker');
-  assert.equal(participantSnapshot.data().meetingRole, 'Prepared Speaker');
+  assert.equal('meetingRole' in participantSnapshot.data(), false);
   await assertFails(getDocs(collection(publicDb, 'clubs/doral/publicMeeting/current/participants')));
   await assertFails(setDoc(doc(
     publicDb,
@@ -306,7 +302,6 @@ test('public attendees can read only the current public meeting, never private m
   ), {
     participantId: 'member:unlisted',
     displayName: 'Unlisted',
-    meetingRole: 'Prepared Speaker',
     isGuest: false,
     meetingRevision: 1,
   }));
@@ -424,38 +419,32 @@ test('meeting rules accept maximum participant counts through update and reset',
     ...Array.from({ length: 3 }, (_, index) => publicParticipant(
       `participant_prepared_speaker_member_speaker-${index}`,
       `member:speaker-${index}`,
-      `Speaker ${index}`,
-      'Prepared Speaker'
+      `Speaker ${index}`
     )),
     publicParticipant(
       'participant_toastmaster_member_toastmaster',
       'member:toastmaster',
-      'Toastmaster',
       'Toastmaster'
     ),
     publicParticipant(
       'participant_topicsmaster_member_topicsmaster',
       'member:topicsmaster',
-      'Topicsmaster',
       'Topicsmaster'
     ),
     publicParticipant(
       'participant_general_evaluator_member_general-evaluator',
       'member:general-evaluator',
-      'General Evaluator',
       'General Evaluator'
     ),
     ...Array.from({ length: 10 }, (_, index) => publicParticipant(
       `participant_evaluator_member_evaluator-${index}`,
       `member:evaluator-${index}`,
-      `Evaluator ${index}`,
-      'Evaluator'
+      `Evaluator ${index}`
     )),
     ...Array.from({ length: 10 }, (_, index) => publicParticipant(
       `participant_table_topics_speaker_member_topics-${index}`,
       `member:topics-${index}`,
-      `Table Topics ${index}`,
-      'Table Topics Speaker'
+      `Table Topics ${index}`
     )),
   ];
   const evaluators = Array.from({ length: 10 }, (_, index) => (
@@ -586,6 +575,61 @@ test('meeting role references cannot be created with a participant assigned to a
   ))).exists(), false);
 });
 
+test('older participant records with meetingRole stay readable until rewritten', async () => {
+  const [speaker, ...others] = defaultPublicParticipants();
+  const speakerPath = `clubs/doral/publicMeeting/current/participants/${speaker.referenceId}`;
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await setPublicMeeting(context.firestore(), publicMeeting(), [
+      { ...speaker, data: { ...speaker.data, meetingRole: 'Prepared Speaker' } },
+      ...others,
+    ]);
+  });
+
+  const publicDb = testEnvironment.unauthenticatedContext().firestore();
+  await assertSucceeds(getDoc(doc(publicDb, speakerPath)));
+
+  const adminDb = testEnvironment.authenticatedContext('active-admin').firestore();
+  await assertSucceeds(setPublicMeeting(
+    adminDb,
+    publicMeeting({ status: 'active', revision: 2 }),
+    defaultPublicParticipants().map(({ referenceId, data }) => ({
+      referenceId,
+      data: { ...data, meetingRevision: 2 },
+    }))
+  ));
+  const rewritten = await assertSucceeds(getDoc(doc(publicDb, speakerPath)));
+  assert.equal('meetingRole' in rewritten.data(), false);
+});
+
+test('members can hold every role and guests only Table Topics', async () => {
+  const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
+  const member = (roleKey) => publicParticipant(
+    `participant_${roleKey}_member_ana`, 'member:ana', 'Ana'
+  );
+  const roles = [
+    'prepared_speaker', 'toastmaster', 'topicsmaster',
+    'general_evaluator', 'evaluator', 'table_topics_speaker',
+  ];
+  const everyRole = publicMeeting({
+    preparedSpeakers: ['participant_prepared_speaker_member_ana'],
+    toastmaster: 'participant_toastmaster_member_ana',
+    topicsmaster: 'participant_topicsmaster_member_ana',
+    generalEvaluator: 'participant_general_evaluator_member_ana',
+    evaluators: ['participant_evaluator_member_ana'],
+    tableTopicsParticipants: ['participant_table_topics_speaker_member_ana'],
+  });
+  const guestSpeaker = publicParticipant(
+    'participant_prepared_speaker_guest_luis', 'guest:luis', 'Luis', true
+  );
+
+  await assertFails(setPublicMeeting(firestore, publicMeeting({
+    preparedSpeakers: [guestSpeaker.referenceId],
+    evaluators: [],
+    tableTopicsParticipants: [],
+  }), [guestSpeaker]));
+  await assertSucceeds(setPublicMeeting(firestore, everyRole, roles.map(member)));
+});
+
 test('meeting rules reject private fields and invalid public participant references', async () => {
   const firestore = testEnvironment.authenticatedContext('active-admin').firestore();
   const reference = doc(firestore, 'clubs/doral/publicMeeting/current');
@@ -633,7 +677,7 @@ test('meeting rules reject private fields and invalid public participant referen
     { ...speaker.data, participantId: 'member:invalid/id' },
     { ...speaker.data, participantId: 'member:someone-else' },
     { ...speaker.data, participantId: 'guest:test-speaker', isGuest: true },
-    { ...speaker.data, meetingRole: 'Evaluator' },
+    { ...speaker.data, meetingRole: 'Prepared Speaker' },
     { ...speaker.data, meetingRevision: 2 },
   ];
   for (const [index, data] of invalidParticipantDocuments.entries()) {

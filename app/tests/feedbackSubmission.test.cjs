@@ -35,6 +35,7 @@ test('backend rejects empty feedback, unexpected fields, stale shapes, and overs
     validPayload({ clubId: 'another club' }),
     validPayload({ meetingGeneration: 0 }),
     validPayload({ recipientId: 'email:private@example.invalid' }),
+    validPayload({ recipientId: 'guest:guest-1' }),
     validPayload({ positive: 'x'.repeat(2001) }),
     validPayload({ senderName: ' ' }),
   ]) {
@@ -65,7 +66,6 @@ test('backend persists once for retries and rejects stale or finished meetings',
   };
   const participant = {
     participantId: 'member:speaker-1',
-    meetingRole: 'Prepared Speaker',
     meetingRevision: 1,
   };
   const documents = new Map([
@@ -100,6 +100,9 @@ test('backend persists once for retries and rejects stale or finished meetings',
   assert.equal(writes.filter(([path]) => path.includes('/feedback/')).length, 1);
   const feedbackWrite = writes.find(([path]) => path.includes('/feedback/'));
   const requestWrite = writes.find(([path]) => path.includes('/feedbackRequests/'));
+  assert.equal(feedbackWrite[1].memberId, 'speaker-1');
+  assert.equal(feedbackWrite[1].role, 'Prepared Speaker');
+  assert.equal('recipientId' in feedbackWrite[1], false);
   assert.equal(feedbackWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
   assert.equal(requestWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
   assert.equal(typeof requestWrite[1].expiresAt.toMillis, 'function');
@@ -115,6 +118,51 @@ test('backend persists once for retries and rejects stale or finished meetings',
   );
 });
 
+test('feedback records the member and role, and rejects roles without written feedback', async () => {
+  const { processSubmission } = await loadBackend();
+  const participants = 'clubs/doral/publicMeeting/current/participants/';
+  const documents = new Map([
+    ['clubs/doral/publicMeeting/current', {
+      status: 'active',
+      meetingGeneration: 3,
+      revision: 5,
+      preparedSpeakers: [],
+      toastmaster: null,
+      topicsmaster: null,
+      generalEvaluator: 'participant_general_evaluator_member_ana',
+      evaluators: ['participant_evaluator_member_luis'],
+      tableTopicsParticipants: ['participant_table_topics_speaker_member_eva'],
+    }],
+    [`${participants}participant_general_evaluator_member_ana`, { participantId: 'member:ana', meetingRevision: 5 }],
+    [`${participants}participant_evaluator_member_luis`, { participantId: 'member:luis', meetingRevision: 5 }],
+    [`${participants}participant_table_topics_speaker_member_eva`, { participantId: 'member:eva', meetingRevision: 5 }],
+  ]);
+  const firestore = {
+    doc(path) { return { path }; },
+    async runTransaction(work) {
+      return work({
+        async get({ path }) {
+          return { exists: documents.has(path), data: () => documents.get(path) };
+        },
+        set({ path }, value) { documents.set(path, value); },
+      });
+    },
+  };
+  const submit = (memberId, suffix) => processSubmission(validPayload({
+    meetingGeneration: 3,
+    recipientId: `member:${memberId}`,
+    requestId: `12345678-1234-1234-1234-00000000000${suffix}`,
+  }), 'test-role-ip', firestore);
+
+  const { feedbackId } = await submit('ana', 1);
+  const saved = documents.get(`clubs/doral/feedback/${feedbackId}`);
+  assert.equal(saved.memberId, 'ana');
+  assert.equal(saved.role, 'General Evaluator');
+  assert.equal(saved.meetingGeneration, 3);
+  await assert.rejects(submit('luis', 2), (error) => error.code === 'ineligible-recipient');
+  await assert.rejects(submit('eva', 3), (error) => error.code === 'ineligible-recipient');
+});
+
 test('distributed rate limit applies across separate firestore connections and expires', async () => {
   const { processSubmission } = await loadBackend();
   const meeting = {
@@ -125,7 +173,6 @@ test('distributed rate limit applies across separate firestore connections and e
   };
   const participant = {
     participantId: 'member:speaker-1',
-    meetingRole: 'Prepared Speaker',
     meetingRevision: 1,
   };
   const documents = new Map([

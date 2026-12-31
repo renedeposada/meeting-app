@@ -7,7 +7,7 @@ initializeApp();
 const db = getFirestore();
 
 const CLUB_ID_PATTERN = /^[A-Za-z0-9_-]{1,128}$/;
-const RECIPIENT_ID_PATTERN = /^(member|guest):[A-Za-z0-9_-]{1,128}$/;
+const RECIPIENT_ID_PATTERN = /^member:[A-Za-z0-9_-]{1,128}$/;
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{16,128}$/;
 const ALLOWED_FIELDS = new Set([
   'clubId',
@@ -100,11 +100,6 @@ function submissionError(code, message) {
   return error;
 }
 
-function recipientReferenceId(recipientId) {
-  const [namespace, id] = recipientId.split(':');
-  return { namespace, id };
-}
-
 export async function processSubmission(payload, ip = 'unknown', firestore = db) {
   const input = validateSubmission(payload);
   const requestHash = crypto
@@ -161,15 +156,14 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       throw submissionError('stale-generation', 'This meeting has changed. Reload the meeting and retry.');
     }
 
-    const eligibleReferenceIds = [
-      ...(meeting.preparedSpeakers || []),
-      meeting.toastmaster,
-      meeting.topicsmaster,
-      meeting.generalEvaluator,
-    ].filter(Boolean);
-    const { namespace, id } = recipientReferenceId(input.recipientId);
-    let recipientReference = null;
-    for (const referenceId of eligibleReferenceIds) {
+    const eligibleRoles = [
+      ...(meeting.preparedSpeakers || []).map((id) => [id, 'Prepared Speaker']),
+      [meeting.toastmaster, 'Toastmaster'],
+      [meeting.topicsmaster, 'Topicsmaster'],
+      [meeting.generalEvaluator, 'General Evaluator'],
+    ];
+    let recipientRole = null;
+    for (const [referenceId, role] of eligibleRoles) {
       if (typeof referenceId !== 'string') continue;
       const participantSnapshot = await transaction.get(
         firestore.doc(
@@ -178,17 +172,14 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
       );
       if (participantSnapshot.exists) {
         const participant = participantSnapshot.data();
-        const expectedNamespace = namespace === 'member' ? 'member:' : 'guest:';
-        if (participant.participantId === `${expectedNamespace}${id}`
-            && participant.meetingRevision === meeting.revision
-            && ['Prepared Speaker', 'Toastmaster', 'Topicsmaster', 'General Evaluator']
-              .includes(participant.meetingRole)) {
-          recipientReference = referenceId;
+        if (participant.participantId === input.recipientId
+            && participant.meetingRevision === meeting.revision) {
+          recipientRole = role;
           break;
         }
       }
     }
-    if (!recipientReference) {
+    if (!recipientRole) {
       throw submissionError('ineligible-recipient', 'This recipient is not eligible for written feedback.');
     }
 
@@ -216,7 +207,8 @@ export async function processSubmission(payload, ip = 'unknown', firestore = db)
     transaction.set(feedbackRef, {
       clubId: input.clubId,
       meetingGeneration: input.meetingGeneration,
-      recipientId: recipientReference,
+      memberId: input.recipientId.slice('member:'.length),
+      role: recipientRole,
       positive: input.positive,
       improvement: input.improvement,
       senderName: input.senderName,

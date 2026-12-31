@@ -16,7 +16,6 @@ const MEETING_FIELDS = [
 const PARTICIPANT_FIELDS = [
   'participantId',
   'displayName',
-  'meetingRole',
   'isGuest',
   'meetingRevision',
 ];
@@ -132,11 +131,10 @@ function participantReferenceId(participant, role) {
   return `participant_${roleKey}_${namespace}_${participant.id}`;
 }
 
-function publicParticipantDocument(participant, role, revision) {
+function publicParticipantDocument(participant, revision) {
   return {
     participantId: namespaceParticipant(participant),
     displayName: participant.name,
-    meetingRole: role,
     isGuest: participant.isGuest,
     meetingRevision: revision,
   };
@@ -149,7 +147,7 @@ function serializeMeeting(meeting, revision) {
     const id = participantReferenceId(participant, role);
     participants.push({
       id,
-      data: publicParticipantDocument(participant, role, revision),
+      data: publicParticipantDocument(participant, revision),
     });
     return id;
   };
@@ -246,10 +244,11 @@ function participantFromDocument(
   expectedRevision,
   allowGuests = false
 ) {
-  if (!requireRecordFields(value, PARTICIPANT_FIELDS)
+  // Older records also stored meetingRole. The meeting lists hold the role now.
+  const { meetingRole: _legacyRole, ...record } = value || {};
+  if (!requireRecordFields(record, PARTICIPANT_FIELDS)
       || typeof value.participantId !== 'string'
       || typeof value.displayName !== 'string'
-      || value.meetingRole !== expectedRole
       || typeof value.isGuest !== 'boolean'
       || !Number.isSafeInteger(value.meetingRevision)
       || value.meetingRevision !== expectedRevision) {
@@ -356,7 +355,6 @@ function samePublicParticipant(left, right) {
   return left && right
     && left.participantId === right.participantId
     && left.displayName === right.displayName
-    && left.meetingRole === right.meetingRole
     && left.isGuest === right.isGuest
     && left.meetingRevision === right.meetingRevision;
 }

@@ -54,63 +54,27 @@ service cloud.firestore {
         && hasValidParticipantRefAt(references, 9);
     }
 
-    function hasMatchingParticipantRole(data, participantDocumentId) {
+    // The role lives in the document ID and in the meeting lists. Only Table
+    // Topics speakers can be guests.
+    function hasMatchingParticipantId(data, participantDocumentId) {
       return (
-          data.meetingRole == "Prepared Speaker"
-          && !data.isGuest
-          && participantDocumentId.matches("^participant_prepared_speaker_member_[A-Za-z0-9_-]{1,128}$")
-          && participantDocumentId.replace("^participant_prepared_speaker_member_", "")
+          !data.isGuest
+          && data.participantId.matches("^member:[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.matches("^participant_(prepared_speaker|toastmaster|topicsmaster|general_evaluator|evaluator|table_topics_speaker)_member_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_(prepared_speaker|toastmaster|topicsmaster|general_evaluator|evaluator|table_topics_speaker)_member_", "")
             == data.participantId.replace("^member:", "")
         )
         || (
-          data.meetingRole == "Toastmaster"
-          && !data.isGuest
-          && participantDocumentId.matches("^participant_toastmaster_member_[A-Za-z0-9_-]{1,128}$")
-          && participantDocumentId.replace("^participant_toastmaster_member_", "")
-            == data.participantId.replace("^member:", "")
-        )
-        || (
-          data.meetingRole == "Topicsmaster"
-          && !data.isGuest
-          && participantDocumentId.matches("^participant_topicsmaster_member_[A-Za-z0-9_-]{1,128}$")
-          && participantDocumentId.replace("^participant_topicsmaster_member_", "")
-            == data.participantId.replace("^member:", "")
-        )
-        || (
-          data.meetingRole == "General Evaluator"
-          && !data.isGuest
-          && participantDocumentId.matches("^participant_general_evaluator_member_[A-Za-z0-9_-]{1,128}$")
-          && participantDocumentId.replace("^participant_general_evaluator_member_", "")
-            == data.participantId.replace("^member:", "")
-        )
-        || (
-          data.meetingRole == "Evaluator"
-          && !data.isGuest
-          && participantDocumentId.matches("^participant_evaluator_member_[A-Za-z0-9_-]{1,128}$")
-          && participantDocumentId.replace("^participant_evaluator_member_", "")
-            == data.participantId.replace("^member:", "")
-        )
-        || (
-          data.meetingRole == "Table Topics Speaker"
-          && (
-            (!data.isGuest
-              && participantDocumentId.matches("^participant_table_topics_speaker_member_[A-Za-z0-9_-]{1,128}$")
-              && participantDocumentId.replace("^participant_table_topics_speaker_member_", "")
-                == data.participantId.replace("^member:", ""))
-            || (data.isGuest
-              && participantDocumentId.matches("^participant_table_topics_speaker_guest_[A-Za-z0-9_-]{1,128}$")
-              && participantDocumentId.replace("^participant_table_topics_speaker_guest_", "")
-                == data.participantId.replace("^guest:", ""))
-          )
+          data.isGuest
+          && data.participantId.matches("^guest:[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.matches("^participant_table_topics_speaker_guest_[A-Za-z0-9_-]{1,128}$")
+          && participantDocumentId.replace("^participant_table_topics_speaker_guest_", "")
+            == data.participantId.replace("^guest:", "")
         );
     }
 
-    function hasValidPublicParticipant(data, participantDocumentId) {
-      return data is map
-        && data.keys().hasOnly([
-          "participantId", "displayName", "meetingRole", "isGuest", "meetingRevision"
-        ])
-        && data.keys().size() == 5
+    function hasValidParticipantValues(data, participantDocumentId) {
+      return data.keys().hasAll(["participantId", "displayName", "isGuest", "meetingRevision"])
         && hasValidParticipantRef(participantDocumentId)
         && data.participantId is string
         && data.displayName is string
@@ -118,21 +82,25 @@ service cloud.firestore {
         && data.displayName.size() <= 120
         && !data.displayName.matches(".*@.*")
         && data.displayName.matches("^\\S(?:.*\\S)?$")
-        && data.meetingRole in [
-          "Prepared Speaker", "Toastmaster", "Topicsmaster",
-          "General Evaluator", "Evaluator", "Table Topics Speaker"
-        ]
         && data.isGuest is bool
-        && hasMatchingParticipantRole(data, participantDocumentId)
-        && (
-          (data.isGuest == false
-            && data.participantId.matches("^member:[A-Za-z0-9_-]{1,128}$"))
-          || (data.meetingRole == "Table Topics Speaker"
-            && data.isGuest == true
-            && data.participantId.matches("^guest:[A-Za-z0-9_-]{1,128}$"))
-        )
+        && hasMatchingParticipantId(data, participantDocumentId)
         && data.meetingRevision is int
         && data.meetingRevision > 0;
+    }
+
+    function hasValidPublicParticipant(data, participantDocumentId) {
+      return data is map
+        && data.keys().hasOnly(["participantId", "displayName", "isGuest", "meetingRevision"])
+        && hasValidParticipantValues(data, participantDocumentId);
+    }
+
+    // Records saved before meetingRole was removed stay readable until the next
+    // meeting change rewrites them.
+    function hasReadablePublicParticipant(data, participantDocumentId) {
+      return data.keys().hasOnly([
+          "participantId", "displayName", "isGuest", "meetingRevision", "meetingRole"
+        ])
+        && hasValidParticipantValues(data, participantDocumentId);
     }
 
     function hasValidMeetingFields(data) {
@@ -314,7 +282,7 @@ service cloud.firestore {
 
       allow get: if isClubAdmin(clubId)
         || (isPubliclyReferencedParticipant()
-          && hasValidPublicParticipant(resource.data, participantDocumentId)
+          && hasReadablePublicParticipant(resource.data, participantDocumentId)
           && resource.data.meetingRevision
             == get(currentMeetingPath(clubId)).data.revision);
       allow list: if false;
