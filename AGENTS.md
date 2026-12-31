@@ -5,6 +5,10 @@
 > `.github/copilot-instructions.md` for GitHub Copilot. Never edit that copy;
 > `npm test` fails if the two differ. `CLAUDE.md` imports this file by itself.
 
+> **IMPORTANT: when a data shape or rule changes, update `SCHEMA.md` in the same
+> commit**, both diagrams and tables. This covers fields, types, limits, access
+> and checks in `firestore.rules`, `app/functions/index.js`, the services or votes.
+
 Mobile-first web app that helps a Toastmasters club run its meetings: attendees
 vote and send written feedback from their phones, and an admin sets up and
 controls the meeting. Doral Toastmasters is the first club.
@@ -53,7 +57,7 @@ feedbackService -> submitFeedback function -> Firestore (Admin SDK, bypasses rul
 
 ## Data
 
-Firestore, all under `clubs/{clubId}/`:
+Fields, limits and rules for each type are in `SCHEMA.md`. Firestore, all under `clubs/{clubId}/`:
 
 | Path | Browser access |
 |---|---|
@@ -85,7 +89,7 @@ Firestore, all under `clubs/{clubId}/`:
 - Wrap user-provided text in `escapeHtml()`.
 - Pages use the services; they never call Firestore directly.
 - A new data field usually changes the service or function, `firestore.rules`,
-  the form and the tests together.
+  the form, the tests and `SCHEMA.md` together.
 
 **Scope:** no attendee accounts, agendas, timers, AI feedback or club sign-up
 unless asked. Voting has exactly three awards: Best Speaker, Best Evaluator and
@@ -112,6 +116,7 @@ admin changes are real, and so is feedback unless `?feedbackMode=emulator` is se
 
 ## More detail
 
+- `SCHEMA.md`: data types, access and rules, with diagrams
 - `README.md`: setup, Firebase, feedback and deployment
 - `planning/TM-meeting-PRD.md`: product requirements and acceptance criteria
 - `planning/TM-meeting-wireframes.md`: screen layouts
