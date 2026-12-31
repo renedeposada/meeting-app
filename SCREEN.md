@@ -17,9 +17,7 @@ planned layouts. This file describes what is built. Data fields are in
 |---|---|---|---|
 | [Home](#home) | `#home` | Everyone | Done |
 | [Give Feedback](#give-feedback) | `#feedback` | Everyone | Done |
-| [Feedback recorded](#confirmations) | `#feedback-confirmation` | Everyone | Done |
 | [Vote](#vote) | `#vote` | Everyone | Done |
-| [Votes submitted](#confirmations) | `#vote-confirmation` | Everyone | Done |
 | [Admin sign-in](#admin-sign-in) | `#admin/login` | Everyone; only admins get past it | Done |
 | [Meeting Control](#meeting-control) | `#admin/dashboard` | Club admin | **Partial:** no feedback emails |
 | [Members](#members) | `#admin/members` | Club admin | Done |
@@ -29,10 +27,8 @@ planned layouts. This file describes what is built. Data fields are in
 ```mermaid
 flowchart LR
     subgraph Attendee["Attendee, no sign-in"]
-        Home --> Feedback[Give Feedback] --> FeedbackOk[Feedback recorded]
-        Home --> Vote --> VoteOk[Votes submitted]
-        FeedbackOk --> Home
-        VoteOk --> Home
+        Home <--> Feedback[Give Feedback]
+        Home <--> Vote
     end
     subgraph Admin["Club admin"]
         Control[Meeting Control]
@@ -87,8 +83,9 @@ One screen for the whole meeting: everyone who can receive feedback is on it.
 | **User enters** | For one or more people: what worked well, what could help improve, or both. Their own name if they choose to add it, which applies to everything they send |
 | **Saves** | One `feedback` record per person, through the `submitFeedback` function |
 | **Button** | Send Feedback, once for everyone |
-| **Goes to** | Feedback recorded |
-| **If it fails** | Says who it was sent for and who it wasn't. Only the unsent text stays, so they can try again |
+| **After sending** | Stays here, with "✓ Sent" next to each person |
+| **If it fails** | Shows the reason next to each person it wasn't sent for. Only the unsent text stays, so they can try again |
+| **Goes to** | Home |
 
 Evaluators and Table Topics speakers aren't here; they can only get votes.
 
@@ -104,18 +101,15 @@ Speaker are together.
 | **User enters** | One person per award; any award can be skipped |
 | **Saves** | One `votes` record per award, through the `submitVote` function, and a random token in the browser |
 | **Button** | Submit Votes, once for all awards |
-| **Goes to** | Votes submitted |
-| **If it fails** | Says which awards were saved and which weren't, and keeps the choices |
+| **After sending** | Stays here, with "✓ Vote saved" under each award |
+| **If it fails** | Shows the reason under each award that wasn't saved, and keeps the choices |
+| **Goes to** | Home |
 
-Voting again replaces the earlier vote for the awards chosen. Skipped awards don't change.
+To change a vote, choose another person and submit again; only changed votes are sent.
+The check marks are gone after a refresh, but the votes stay saved.
 
 If the meeting changes while someone is on either form, what they wrote or chose stays.
 It is kept only until the page is closed or refreshed, or the meeting is reset.
-
-### Confirmations
-
-"Feedback recorded" and "Votes submitted" say thank you and link back to Home. They
-read and save nothing.
 
 ## Admin screens
 
@@ -205,4 +199,5 @@ loaded. Admins can't read saved feedback from other people.
 | Feedback delivery status and Retry | Not built; feedback stays pending |
 | Reset is blocked while feedback is pending | Not blocked, because reset keeps the feedback |
 | A separate feedback form for each person | One form for everyone in the meeting |
+| A confirmation screen after sending | A check mark next to each vote and each person |
 | A separate ballot for each award | One form with the three awards |

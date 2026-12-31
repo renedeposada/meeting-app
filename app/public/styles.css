@@ -721,6 +721,10 @@ input[type="radio"] {
   display: none;
 }
 
+.item-status {
+  font-weight: 600;
+}
+
 .vote-award {
   margin-left: 0;
   margin-right: 0;

@@ -45,9 +45,9 @@ planning/            Intended product, not what is built
 
 | File | Purpose |
 |---|---|
-| [attendeePage.js](app/public/pages/attendeePage.js) | Attendee home |
-| [feedbackPage.js](app/public/pages/feedbackPage.js) | Feedback form for the whole meeting, and confirmation |
-| [votingPage.js](app/public/pages/votingPage.js) | Voting form with the three awards, and confirmation |
+| [attendeePage.js](app/public/pages/attendeePage.js) | Attendee home, and messages shared by the two forms |
+| [feedbackPage.js](app/public/pages/feedbackPage.js) | Feedback form for the whole meeting |
+| [votingPage.js](app/public/pages/votingPage.js) | Voting form with the three awards |
 | [adminLoginPage.js](app/public/pages/adminLoginPage.js) | Admin sign-in |
 | [adminDashboardPage.js](app/public/pages/adminDashboardPage.js) | Meeting control, members, setup, feedback and results |
 

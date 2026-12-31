@@ -14,9 +14,7 @@ class MeetingCompanionApp {
     // Attendee routes
     router.register('home', () => renderAttendeePage());
     router.register('feedback', () => renderFeedbackPage());
-    router.register('feedback-confirmation', () => renderFeedbackConfirmationPage());
     router.register('vote', () => renderVotingPage());
-    router.register('vote-confirmation', () => renderVoteConfirmationPage());
 
     // Admin routes
     router.register('admin-login', () => renderAdminLoginPage());

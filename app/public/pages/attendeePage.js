@@ -4,6 +4,16 @@ function renderAdminLink() {
   return `<a href="#admin/${destination}" class="nav-link">Admin</a>`;
 }
 
+// The result of one vote or one person's feedback, shown next to it.
+function renderItemStatus(success, error) {
+  if (error) return `<span class="text-error">${escapeHtml(error)}</span>`;
+  return success ? `<span class="text-success">✓ ${escapeHtml(success)}</span>` : '';
+}
+
+function renderFormMessage(message, failed) {
+  return `<p class="${failed ? 'text-error' : 'text-success'}" role="${failed ? 'alert' : 'status'}">${escapeHtml(message)}</p>`;
+}
+
 function renderAttendeePage() {
   if (state.meetingSyncStatus === 'loading') {
     return `

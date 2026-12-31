@@ -4,7 +4,7 @@ function renderFeedbackPage() {
   if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active') {
     return renderAttendeePage();
   }
-  const { entries, includeName, senderName, sending, message } = state.feedbackDraft;
+  const { entries, sent, errors, includeName, senderName, sending, message, failed } = state.feedbackDraft;
   const people = state.getFeedbackRecipients().map((recipient) => {
     const id = escapeHtml(recipient.participantId);
     const { positive = '', improvement = '' } = entries[recipient.participantId] || {};
@@ -13,6 +13,7 @@ function renderFeedbackPage() {
         <summary>
           <span class="recipient-name">${escapeHtml(recipient.name)}</span>
           <span class="recipient-role">${escapeHtml(recipient.role)}</span>
+          <span id="status-${id}" class="item-status">${renderItemStatus(sent[recipient.participantId] && 'Sent', errors[recipient.participantId])}</span>
         </summary>
         <div class="form-group mt-4">
           <label for="positive-${id}">What worked well?</label>
@@ -54,7 +55,7 @@ function renderFeedbackPage() {
                 <label for="senderName">Your name</label>
                 <input type="text" id="senderName" maxlength="120" placeholder="Enter your name" value="${escapeHtml(senderName)}">
               </div>
-              <p class="text-error" role="alert">${escapeHtml(message)}</p>
+              ${renderFormMessage(message, failed)}
               <button type="submit" class="btn btn-primary btn-block" ${sending ? 'disabled' : ''}>${sending ? 'Sending...' : 'Send Feedback'}</button>
             </form>
           `}
@@ -77,6 +78,11 @@ function attachFeedbackEvents() {
     } else if (target.dataset?.person) {
       const { person, field } = target.dataset;
       draft.entries[person] = { ...draft.entries[person], [field]: target.value, requestId: null };
+      // New text has not been sent yet, so the earlier result no longer applies.
+      delete draft.sent[person];
+      delete draft.errors[person];
+      const status = document.getElementById(`status-${person}`);
+      if (status) status.textContent = '';
       return;
     }
     // A request ID belongs to one exact text and name; retries without edits reuse it.
@@ -99,9 +105,10 @@ async function submitFeedbackDraft() {
     const { positive = '', improvement = '' } = draft.entries[participantId] || {};
     return positive.trim() || improvement.trim();
   });
-  const showMessage = (message) => {
+  const showMessage = (message, failed = true) => {
     draft.sending = false;
     draft.message = message;
+    draft.failed = failed;
     window.meetingApp.render();
   };
   if (written.length === 0) {
@@ -129,6 +136,7 @@ async function submitFeedbackDraft() {
 
   draft.sending = true;
   draft.message = '';
+  draft.errors = {};
   window.meetingApp.render();
   const { meetingGeneration } = state;
   const results = await Promise.allSettled(items.map(({ recipient, text, requestId }) => feedbackService.submit({
@@ -139,39 +147,22 @@ async function submitFeedbackDraft() {
     requestId,
   })));
 
-  const sent = [];
-  const failed = [];
   results.forEach((result, index) => {
     const { recipient, text, requestId } = items[index];
     if (result.status === 'rejected') {
-      failed.push(`${recipient.name}: ${result.reason.message}`);
+      draft.errors[recipient.participantId] = result.reason.message;
       return;
     }
-    sent.push(recipient.name);
     state.submitFeedback(recipient.id, text.positive, text.improvement, text.senderName);
     // Keep the entry if the person changed it while it was being sent.
     if (draft.entries[recipient.participantId]?.requestId === requestId) {
       delete draft.entries[recipient.participantId];
+      draft.sent[recipient.participantId] = true;
     }
   });
-  if (failed.length > 0) {
-    showMessage(`${sent.length ? `Sent for ${sent.join(', ')}. ` : ''}Not sent for ${failed.join(' ')}`);
-    return;
+  if (Object.keys(draft.errors).length > 0) {
+    showMessage('Some feedback was not sent. Your text is still here, so you can try again.');
+  } else {
+    showMessage('Feedback sent. Thank you!', false);
   }
-  draft.sending = false;
-  window.location.hash = 'feedback-confirmation';
-}
-
-// Feedback Confirmation Page
-function renderFeedbackConfirmationPage() {
-  return `
-    <div class="center-screen">
-      <div class="card" style="max-width: 24rem;">
-        <h2 class="text-center mb-4">Feedback recorded</h2>
-        <p class="text-center text-muted mb-6">Thank you for your feedback.</p>
-        <a href="#home" class="btn btn-primary btn-block" style="text-align: center;">Back to Home</a>
-        <p class="text-center mt-4">${renderAdminLink()}</p>
-      </div>
-    </div>
-  `;
 }

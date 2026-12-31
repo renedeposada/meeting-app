@@ -4,7 +4,7 @@ function renderVotingPage() {
   if (state.meetingSyncStatus !== 'loaded' || state.meeting.status !== 'active' || state.meeting.votingClosed) {
     return renderAttendeePage();
   }
-  const { choices, sending, message } = state.voteDraft;
+  const { choices, saved, errors, sending, message, failed } = state.voteDraft;
   const awards = state.getVotingCategories().map((category) => `
     <fieldset class="card vote-award">
       <legend>${escapeHtml(category.name)}</legend>
@@ -14,6 +14,10 @@ function renderVotingPage() {
           ${escapeHtml(candidate.name)}
         </label>
       `).join('')}
+      <p id="status-${category.id}" class="item-status">${renderItemStatus(
+        choices[category.id] && choices[category.id] === saved[category.id] && 'Vote saved',
+        errors[category.id]
+      )}</p>
     </fieldset>
   `);
 
@@ -33,7 +37,7 @@ function renderVotingPage() {
             <p class="text-muted">Choose one person per award. You can skip an award and vote for it later.</p>
             ${awards.join('')}
             <p class="text-muted text-sm">Votes are anonymous. Voting again replaces your earlier vote.</p>
-            <p class="text-error" role="alert">${escapeHtml(message)}</p>
+            ${renderFormMessage(message, failed)}
             <button type="submit" class="btn btn-primary btn-block" ${sending ? 'disabled' : ''}>${sending ? 'Submitting...' : 'Submit Votes'}</button>
           </form>
         </div>
@@ -46,7 +50,11 @@ function attachVotingEvents() {
   const form = document.getElementById('votingForm');
   if (!form) return;
   form.addEventListener('change', ({ target }) => {
-    state.voteDraft.choices[target.name] = target.value;
+    const { choices, saved, errors } = state.voteDraft;
+    choices[target.name] = target.value;
+    delete errors[target.name];
+    const status = document.getElementById(`status-${target.name}`);
+    if (status) status.innerHTML = renderItemStatus(target.value === saved[target.name] && 'Vote saved');
   });
   form.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -61,49 +69,42 @@ async function submitVoteDraft() {
     router.navigateTo('home');
     return;
   }
-  const showMessage = (message) => {
+  const showMessage = (message, failed = true) => {
     draft.sending = false;
     draft.message = message;
+    draft.failed = failed;
     window.meetingApp.render();
   };
-  const votes = state.getVotingCategories()
+  const chosen = state.getVotingCategories()
     .filter(({ id, candidates }) => candidates.some(({ participantId }) => participantId === draft.choices[id]))
     .map((category) => ({ category, participantId: draft.choices[category.id] }));
-  if (votes.length === 0) {
+  if (chosen.length === 0) {
     showMessage('Choose at least one person.');
+    return;
+  }
+  const votes = chosen.filter(({ category, participantId }) => draft.saved[category.id] !== participantId);
+  if (votes.length === 0) {
+    showMessage('Your votes are already saved.', false);
     return;
   }
 
   draft.sending = true;
   draft.message = '';
+  draft.errors = {};
   window.meetingApp.render();
   const { meetingGeneration } = state;
   const results = await Promise.allSettled(votes.map(({ category, participantId }) => (
     voteService.submit({ category: category.id, participantId, meetingGeneration })
   )));
 
-  const failed = results.flatMap((result, index) => (
-    result.status === 'rejected' ? [`${votes[index].category.name}: ${result.reason.message}`] : []
-  ));
-  const saved = votes.filter((vote, index) => results[index].status === 'fulfilled');
-  if (failed.length > 0) {
-    showMessage(`${saved.length ? `Saved for ${saved.map(({ category }) => category.name).join(', ')}. ` : ''}Not saved for ${failed.join(' ')}`);
-    return;
+  results.forEach((result, index) => {
+    const { category, participantId } = votes[index];
+    if (result.status === 'fulfilled') draft.saved[category.id] = participantId;
+    else draft.errors[category.id] = result.reason.message;
+  });
+  if (Object.keys(draft.errors).length > 0) {
+    showMessage('Some votes were not saved. Your choices are still here, so you can try again.');
+  } else {
+    showMessage('Votes saved. Thank you!', false);
   }
-  draft.sending = false;
-  window.location.hash = 'vote-confirmation';
-}
-
-// Vote Confirmation Page
-function renderVoteConfirmationPage() {
-  return `
-    <div class="center-screen">
-      <div class="card" style="max-width: 24rem;">
-        <h2 class="text-center mb-4">Votes submitted</h2>
-        <p class="text-center text-muted mb-6">Thank you for voting.</p>
-        <a href="#home" class="btn btn-primary btn-block" style="text-align: center;">Back to Home</a>
-        <p class="text-center mt-4">${renderAdminLink()}</p>
-      </div>
-    </div>
-  `;
 }

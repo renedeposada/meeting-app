@@ -29,10 +29,12 @@ class AppState {
     this.clearDrafts();
   }
 
-  // What an attendee has written or chosen but not sent yet. Kept only in memory.
+  // What an attendee has written or chosen, and what was sent. Kept only in memory.
   clearDrafts() {
-    this.feedbackDraft = { entries: {}, includeName: false, senderName: '', sending: false, message: '' };
-    this.voteDraft = { choices: {}, sending: false, message: '' };
+    this.feedbackDraft = {
+      entries: {}, sent: {}, errors: {}, includeName: false, senderName: '', sending: false, message: '', failed: false,
+    };
+    this.voteDraft = { choices: {}, saved: {}, errors: {}, sending: false, message: '', failed: false };
   }
 
   beginMeetingSync(clearCurrentMeeting = false) {

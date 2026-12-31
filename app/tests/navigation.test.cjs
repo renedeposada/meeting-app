@@ -30,8 +30,6 @@ test('participant screens remain public and link to the appropriate Admin entry 
     vm.runInContext("state.meeting.status = 'active'", app);
     assert.ok(app.renderFeedbackPage().includes(`href="${destination}"`));
     assert.ok(app.renderVotingPage().includes(`href="${destination}"`));
-    assert.ok(app.renderFeedbackConfirmationPage().includes(`href="${destination}"`));
-    assert.ok(app.renderVoteConfirmationPage().includes(`href="${destination}"`));
   }
 });
 

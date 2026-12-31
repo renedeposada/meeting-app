@@ -37,12 +37,11 @@ function formHarness(file, formId, services = {}) {
     structuredClone,
     document: { getElementById: (id) => ({ [formId]: form, nameField })[id] || null },
     router: { navigateTo(page) { this.page = page; } },
-    renderAdminLink: () => '',
-    renderAttendeePage: () => 'home',
+    adminAuth: { status: 'signed-out' },
     window: { location: { hash: '' }, firebaseServices: { clubId: 'doral' } },
     ...services,
   });
-  for (const script of ['data.js', 'state.js', `pages/${file}`]) {
+  for (const script of ['data.js', 'state.js', 'pages/attendeePage.js', `pages/${file}`]) {
     vm.runInContext(fs.readFileSync(path.join(__dirname, '../public', script), 'utf8'), context);
   }
   const state = vm.runInContext('state', context);
@@ -100,8 +99,13 @@ test('one feedback form lists everyone and sends one feedback per person written
     { clubId: 'doral', meetingGeneration: 4, recipientId: 'member:ana', positive: 'Clear', improvement: '', senderName: 'Guest', requestId: 'request-2' },
     { clubId: 'doral', meetingGeneration: 4, recipientId: 'member:luis', positive: '', improvement: 'Slower', senderName: 'Guest', requestId: 'request-3' },
   ]);
-  assert.equal(form.context.window.location.hash, 'feedback-confirmation');
+  assert.equal(form.context.window.location.hash, '');
   assert.doesNotMatch(form.render(), /Clear|Slower/);
+  assert.equal(form.render().match(/✓ Sent/g).length, 2);
+  assert.match(form.render(), /role="status">Feedback sent\. Thank you!/);
+
+  form.write('member:ana', 'positive', 'One more thing');
+  assert.equal(form.render().match(/✓ Sent/g).length, 1);
 });
 
 test('if some feedback fails, only that one is kept and retried with the same request ID', async () => {
@@ -115,15 +119,15 @@ test('if some feedback fails, only that one is kept and retried with the same re
   form.write('member:luis', 'positive', 'Funny');
   await form.fire('submit');
   assert.match(form.renders[0], /disabled>Sending/);
-  assert.match(form.renders.at(-1), /Sent for Ana\. Not sent for Luis: Check your connection\./);
+  assert.match(form.renders.at(-1), /Ana<[\s\S]*✓ Sent[\s\S]*Luis<[\s\S]*Check your connection\./);
+  assert.match(form.renders.at(-1), /role="alert">Some feedback was not sent/);
   assert.match(form.renders.at(-1), /Funny/);
   assert.doesNotMatch(form.renders.at(-1), /Clear/);
-  assert.equal(form.context.window.location.hash, '');
 
   online = true;
   await form.fire('submit');
   assert.deepEqual(sent.slice(2), [['member:luis', 'request-2']]);
-  assert.equal(form.context.window.location.hash, 'feedback-confirmation');
+  assert.equal(form.render().match(/✓ Sent/g).length, 2);
 });
 
 test('editing after a failure uses a new request ID, and empty forms send nothing', async () => {
@@ -171,7 +175,17 @@ test('one voting form shows every award and sends only the chosen ones', async (
     { category: 'best-speaker', participantId: 'member:luis', meetingGeneration: 4 },
     { category: 'best-evaluator', participantId: 'member:ana', meetingGeneration: 4 },
   ]);
-  assert.equal(form.context.window.location.hash, 'vote-confirmation');
+  assert.equal(form.context.window.location.hash, '');
+  assert.equal(form.render().match(/✓ Vote saved/g).length, 2);
+
+  // Only a changed vote is sent again.
+  await form.fire('submit');
+  assert.equal(sent.length, 2);
+  assert.match(form.render(), /already saved/);
+  form.fire('change', { name: 'best-speaker', value: 'member:ana' });
+  assert.equal(form.render().match(/✓ Vote saved/g).length, 1);
+  await form.fire('submit');
+  assert.deepEqual(sent.slice(2).map((vote) => vote.participantId), ['member:ana']);
 });
 
 test('a failed vote names the award, keeps the choices, and can be retried', async () => {
@@ -182,10 +196,10 @@ test('a failed vote names the award, keeps the choices, and can be retried', asy
   form.fire('change', { name: 'best-evaluator', value: 'member:ana' });
   await form.fire('submit');
   const page = form.renders.at(-1);
-  assert.match(page, /Saved for Best Speaker\. Not saved for Best Evaluator: Try again\./);
+  assert.match(page, /Best Speaker<[\s\S]*✓ Vote saved[\s\S]*Best Evaluator<[\s\S]*Try again\./);
+  assert.match(page, /role="alert">Some votes were not saved/);
   assert.equal(page.match(/ checked>/g).length, 2);
   assert.doesNotMatch(page, /disabled/);
-  assert.equal(form.context.window.location.hash, '');
 });
 
 test('Google sign-in button invokes Firebase authentication', async () => {
