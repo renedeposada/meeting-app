@@ -12,6 +12,10 @@
 > **IMPORTANT: when you add, move, rename or delete a file, update `MAP.md` in the
 > same commit.** `npm test` fails if a file is missing or a link is broken.
 
+> **IMPORTANT: when a screen changes, update `SCREEN.md` in the same commit.** This
+> covers its address, access, content, buttons, inputs and what it saves. `npm test`
+> fails if a screen address or a fixed button label is missing.
+
 Mobile-first web app that helps a Toastmasters club run its meetings: attendees
 vote and send written feedback from their phones, and an admin sets up and
 controls the meeting. Doral Toastmasters is the first club.
@@ -118,6 +122,7 @@ admin changes are real, and so are feedback and votes unless `?feedbackMode=emul
 ## More detail
 
 - `MAP.md`: where everything is and what each file does
+- `SCREEN.md`: every screen, who can open it, what goes in and what comes out
 - `SCHEMA.md`: data types, access and rules, with diagrams
 - `README.md`: setup, using the app, admin access, tests and deployment
 - `planning/TM-meeting-PRD.md`: product requirements and acceptance criteria

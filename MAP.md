@@ -80,6 +80,7 @@ planning/            Intended product, not what is built
 | [memberAdminUi.test.cjs](app/tests/memberAdminUi.test.cjs) | Members screen |
 | [memberService.test.cjs](app/tests/memberService.test.cjs) | Reading and saving members |
 | [navigation.test.cjs](app/tests/navigation.test.cjs) | Links and what each screen shows |
+| [screens.test.cjs](app/tests/screens.test.cjs) | `SCREEN.md` lists every screen and button |
 | [state.test.cjs](app/tests/state.test.cjs) | State, vote counts and winners |
 | [voting.test.cjs](app/tests/voting.test.cjs) | Voting, in the browser and the function |
 | [syncAgents.js](app/scripts/syncAgents.js) | Copies `AGENTS.md` to the Copilot file |
@@ -91,6 +92,7 @@ planning/            Intended product, not what is built
 | File | Purpose |
 |---|---|
 | [README.md](README.md) | Setup, using the app, admin access, tests and deployment |
+| [SCREEN.md](SCREEN.md) | Every screen: status, access, inputs and outputs |
 | [SCHEMA.md](SCHEMA.md) | Data types, access and rules |
 | [MAP.md](MAP.md) | This file |
 | [AGENTS.md](AGENTS.md) | Instructions for AI tools |

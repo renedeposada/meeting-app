@@ -12,6 +12,7 @@ Live site: <https://renedeposada.github.io/meeting-app/>
 | Document | What it covers |
 |---|---|
 | [MAP.md](MAP.md) | Where everything is and what each file does |
+| [SCREEN.md](SCREEN.md) | Every screen: status, access, inputs and outputs |
 | [SCHEMA.md](SCHEMA.md) | Data types, access and rules |
 | [AGENTS.md](AGENTS.md) | Feature status, architecture and rules for changes |
 | [PRD](planning/TM-meeting-PRD.md) and [wireframes](planning/TM-meeting-wireframes.md) | The intended product; not everything in them is built |
@@ -52,7 +53,7 @@ Speaker. Voting again replaces the earlier vote.
 Participant names are public to anyone with the link. Member emails are visible
 only to admins.
 
-**Not built yet:** feedback emails. Feedback is saved, but the admin Feedback screen
+**Not built yet:** feedback emails. Feedback is saved, but the admin Results screen
 shows only what was sent from that same browser session.
 
 ## Give someone admin access
@@ -82,7 +83,7 @@ You need Node.js, and Java for the rules tests. From `app/`:
 | Command | What it does |
 |---|---|
 | `npm install` | Installs the test tools; needed for the rules tests |
-| `npm test` | Unit tests, plus the `MAP.md` and `AGENTS.md` checks |
+| `npm test` | Unit tests, plus the `MAP.md`, `SCREEN.md` and `AGENTS.md` checks |
 | `npm run test:rules` | Tests `firestore.rules` in a local emulator |
 
 Tests never touch the cloud project. Never put real names, emails or UIDs in the
