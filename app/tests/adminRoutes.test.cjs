@@ -26,9 +26,7 @@ function createApp(status, currentPage) {
     adminAuth,
     renderAttendeePage: () => 'attendee',
     renderFeedbackPage: () => 'feedback',
-    renderFeedbackConfirmationPage: () => 'feedback-confirmation',
     renderVotingPage: () => 'vote',
-    renderVoteConfirmationPage: () => 'vote-confirmation',
     renderAdminLoginPage: () => 'login',
     renderAdminCheckingPage: () => 'checking',
     renderAdminDashboard: () => 'protected-admin-content',
@@ -148,9 +146,7 @@ test('the app keeps one public meeting listener and reflects its updates', () =>
       ? 'loading'
       : `meeting:${state.meeting.status}`,
     renderFeedbackPage: () => 'feedback',
-    renderFeedbackConfirmationPage: () => 'feedback-confirmation',
     renderVotingPage: () => 'vote',
-    renderVoteConfirmationPage: () => 'vote-confirmation',
     renderAdminLoginPage: () => 'login',
     renderAdminCheckingPage: () => 'checking',
     renderAdminDashboard: () => 'admin',
@@ -169,7 +165,11 @@ test('the app keeps one public meeting listener and reflects its updates', () =>
 
   callbacks.onUpdate({ meeting: { status: 'active' }, revision: 1, exists: true });
   assert.equal(appElement.innerHTML, 'meeting:active');
-  callbacks.onUpdate({ meeting: { status: 'finished' }, revision: 2, exists: true });
+  // A change that doesn't affect the attendee's screen must not redraw it.
+  appElement.innerHTML = 'someone is typing here';
+  callbacks.onUpdate({ meeting: { status: 'active' }, revision: 2, exists: true });
+  assert.equal(appElement.innerHTML, 'someone is typing here');
+  callbacks.onUpdate({ meeting: { status: 'finished' }, revision: 3, exists: true });
   assert.equal(appElement.innerHTML, 'meeting:finished');
 
   windowListeners.beforeunload();

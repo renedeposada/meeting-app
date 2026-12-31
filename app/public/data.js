@@ -27,8 +27,8 @@ const SAMPLE_DATA = {
   },
 
   votingCategories: [
-    { id: 'best-speaker', name: 'Best Speaker' },
-    { id: 'best-evaluator', name: 'Best Evaluator' },
-    { id: 'best-table-topics', name: 'Best Table Topics Speaker' },
+    { id: 'best-speaker', name: 'Best Speaker', winnerField: 'bestSpeaker' },
+    { id: 'best-evaluator', name: 'Best Evaluator', winnerField: 'bestEvaluator' },
+    { id: 'best-table-topics', name: 'Best Table Topics Speaker', winnerField: 'bestTableTopics' },
   ],
 };

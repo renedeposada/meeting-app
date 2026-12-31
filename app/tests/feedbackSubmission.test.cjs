@@ -21,6 +21,20 @@ function validPayload(overrides = {}) {
   };
 }
 
+function reference(documents, path) {
+  return {
+    path,
+    get: async () => ({ exists: documents.has(path), data: () => documents.get(path) }),
+  };
+}
+
+// The only merged write is the counter, which adds 1 with increment().
+function store(documents, path, value, options) {
+  documents.set(path, options?.merge
+    ? { ...value, count: (documents.get(path)?.count || 0) + 1 }
+    : value);
+}
+
 test('backend validates anonymous and named feedback', async () => {
   const { validateSubmission } = await loadBackend();
   assert.equal(validateSubmission(validPayload()).senderName, null);
@@ -35,6 +49,7 @@ test('backend rejects empty feedback, unexpected fields, stale shapes, and overs
     validPayload({ clubId: 'another club' }),
     validPayload({ meetingGeneration: 0 }),
     validPayload({ recipientId: 'email:private@example.invalid' }),
+    validPayload({ recipientId: 'guest:guest-1' }),
     validPayload({ positive: 'x'.repeat(2001) }),
     validPayload({ senderName: ' ' }),
   ]) {
@@ -65,7 +80,6 @@ test('backend persists once for retries and rejects stale or finished meetings',
   };
   const participant = {
     participantId: 'member:speaker-1',
-    meetingRole: 'Prepared Speaker',
     meetingRevision: 1,
   };
   const documents = new Map([
@@ -73,7 +87,7 @@ test('backend persists once for retries and rejects stale or finished meetings',
     ['clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_speaker-1', participant],
   ]);
   const firestore = {
-    doc(path) { return { path }; },
+    doc: (path) => reference(documents, path),
     async runTransaction(work) {
       const transaction = {
         async get(reference) {
@@ -82,8 +96,8 @@ test('backend persists once for retries and rejects stale or finished meetings',
             data: () => documents.get(reference.path),
           };
         },
-        set(reference, value) {
-          documents.set(reference.path, value);
+        set(reference, value, options) {
+          store(documents, reference.path, value, options);
           writes.push([reference.path, value]);
         },
       };
@@ -99,10 +113,22 @@ test('backend persists once for retries and rejects stale or finished meetings',
   assert.equal(retry.duplicate, true);
   assert.equal(writes.filter(([path]) => path.includes('/feedback/')).length, 1);
   const feedbackWrite = writes.find(([path]) => path.includes('/feedback/'));
-  const requestWrite = writes.find(([path]) => path.includes('/feedbackRequests/'));
+  assert.equal(feedbackWrite[1].memberId, 'speaker-1');
+  assert.equal(feedbackWrite[1].role, 'Prepared Speaker');
+  assert.equal('recipientId' in feedbackWrite[1], false);
   assert.equal(feedbackWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
-  assert.equal(requestWrite[1].createdAt.constructor.name, 'ServerTimestampTransform');
-  assert.equal(typeof requestWrite[1].expiresAt.toMillis, 'function');
+  assert.equal(retry.feedbackId, first.feedbackId);
+  assert.equal(feedbackWrite[0], `clubs/doral/feedback/${first.feedbackId}`);
+  assert.deepEqual(
+    [...new Set(writes.map(([path]) => path.split('/')[2]))].sort(),
+    ['feedback', 'feedbackRateLimits']
+  );
+  for (const change of [{ recipientId: 'member:someone-else' }, { senderName: 'Ana' }, { improvement: 'Slow down.' }]) {
+    await assert.rejects(
+      processSubmission(validPayload(change), 'test-retry-ip', firestore),
+      (error) => error.code === 'invalid-request'
+    );
+  }
 
   await assert.rejects(
     processSubmission(validPayload({ meetingGeneration: 2 }), 'test-stale-ip', firestore),
@@ -115,7 +141,53 @@ test('backend persists once for retries and rejects stale or finished meetings',
   );
 });
 
-test('distributed rate limit applies across separate firestore connections and expires', async () => {
+test('feedback records the member and role, and rejects roles without written feedback', async () => {
+  const { processSubmission } = await loadBackend();
+  const participants = 'clubs/doral/publicMeeting/current/participants/';
+  const documents = new Map([
+    ['clubs/doral/publicMeeting/current', {
+      status: 'active',
+      meetingGeneration: 3,
+      revision: 5,
+      preparedSpeakers: [],
+      toastmaster: null,
+      topicsmaster: null,
+      generalEvaluator: 'participant_general_evaluator_member_ana',
+      evaluators: ['participant_evaluator_member_luis'],
+      tableTopicsParticipants: ['participant_table_topics_speaker_member_eva'],
+    }],
+    [`${participants}participant_general_evaluator_member_ana`, { participantId: 'member:ana', meetingRevision: 5 }],
+    [`${participants}participant_evaluator_member_luis`, { participantId: 'member:luis', meetingRevision: 5 }],
+    [`${participants}participant_table_topics_speaker_member_eva`, { participantId: 'member:eva', meetingRevision: 5 }],
+  ]);
+  const firestore = {
+    doc: (path) => reference(documents, path),
+    async runTransaction(work) {
+      return work({
+        async get({ path }) {
+          return { exists: documents.has(path), data: () => documents.get(path) };
+        },
+        set({ path }, value, options) { store(documents, path, value, options); },
+      });
+    },
+  };
+  const submit = (memberId, suffix) => processSubmission(validPayload({
+    meetingGeneration: 3,
+    recipientId: `member:${memberId}`,
+    requestId: `12345678-1234-1234-1234-00000000000${suffix}`,
+  }), 'test-role-ip', firestore);
+
+  const { feedbackId } = await submit('ana', 1);
+  const saved = documents.get(`clubs/doral/feedback/${feedbackId}`);
+  assert.equal(saved.memberId, 'ana');
+  assert.equal(saved.role, 'General Evaluator');
+  assert.equal(saved.meetingGeneration, 3);
+  const evaluatorFeedback = await submit('luis', 2);
+  assert.equal(documents.get(`clubs/doral/feedback/${evaluatorFeedback.feedbackId}`).role, 'Evaluator');
+  await assert.rejects(submit('eva', 3), (error) => error.code === 'ineligible-recipient');
+});
+
+test('rate limit fits a club on one Wi-Fi, applies across connections, and allows retries', async () => {
   const { processSubmission } = await loadBackend();
   const meeting = {
     status: 'active',
@@ -125,7 +197,6 @@ test('distributed rate limit applies across separate firestore connections and e
   };
   const participant = {
     participantId: 'member:speaker-1',
-    meetingRole: 'Prepared Speaker',
     meetingRevision: 1,
   };
   const documents = new Map([
@@ -133,7 +204,7 @@ test('distributed rate limit applies across separate firestore connections and e
     ['clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_speaker-1', participant],
   ]);
   const firestoreForInstance = () => ({
-    doc(path) { return { path }; },
+    doc: (path) => reference(documents, path),
     async runTransaction(work) {
       const transaction = {
         async get(reference) {
@@ -142,8 +213,8 @@ test('distributed rate limit applies across separate firestore connections and e
             data: () => documents.get(reference.path),
           };
         },
-        set(reference, value) {
-          documents.set(reference.path, value);
+        set(reference, value, options) {
+          store(documents, reference.path, value, options);
         },
       };
       return work(transaction);
@@ -152,7 +223,8 @@ test('distributed rate limit applies across separate firestore connections and e
 
   const stableRequest = '77777777-4321-4321-4321-777777777777';
   await processSubmission(validPayload({ requestId: stableRequest }), 'shared-wifi-ip', firestoreForInstance());
-  for (let index = 0; index < 59; index += 1) {
+  // 30 people writing to 6 others is 180; the limit is 300.
+  for (let index = 0; index < 299; index += 1) {
     await processSubmission(validPayload({
       requestId: `12345678-1234-1234-1234-${String(index).padStart(12, '0')}`,
     }), 'shared-wifi-ip', firestoreForInstance());

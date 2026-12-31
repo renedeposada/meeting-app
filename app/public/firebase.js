@@ -1,5 +1,13 @@
 (function initializeFirebase() {
-  const firebaseConfig = {
+  // Local test mode: everything runs in the Firebase emulators on this computer. It
+  // works only on a local address, and uses a "demo-" project that has no cloud data.
+  const emulatorMode = ['localhost', '127.0.0.1'].includes(window.location?.hostname)
+    && /(?:^|[?&])emulator=true(?:&|$)/.test(window.location?.search || '');
+  const firebaseConfig = emulatorMode ? {
+    apiKey: 'demo-key',
+    authDomain: 'localhost', // Required by sign-in, but the emulator doesn't use it.
+    projectId: 'demo-meeting-companion',
+  } : {
     apiKey: 'AIzaSyCtMjQxeNHSOyb5ChZgjPenqe8Hty85f2o',
     authDomain: 'tm-meeting-companion-dev.firebaseapp.com',
     projectId: 'tm-meeting-companion-dev',
@@ -31,20 +39,12 @@
     authentication: false,
     firestore: false,
   };
-  const deployedFeedbackEndpoint =
-    'https://us-central1-tm-meeting-companion-dev.cloudfunctions.net/submitFeedback';
-  const emulatorFeedbackEndpoint =
-    `http://127.0.0.1:5001/${firebaseConfig.projectId}/us-central1/submitFeedback`;
-  const search = window.location?.search || '';
-  const explicitEmulatorMode =
-    services.feedbackMode === 'emulator'
-    || /(?:^|[?&])feedbackMode=emulator(?:&|$)/.test(search);
-  services.feedbackMode = explicitEmulatorMode ? 'emulator' : 'deployed';
-  if (!services.feedbackEndpoint) {
-    services.feedbackEndpoint = explicitEmulatorMode
-      ? emulatorFeedbackEndpoint
-      : deployedFeedbackEndpoint;
-  }
+  services.mode = emulatorMode ? 'emulator' : 'cloud';
+  const functionsAddress = emulatorMode
+    ? `http://127.0.0.1:5001/${firebaseConfig.projectId}/us-central1`
+    : `https://us-central1-${firebaseConfig.projectId}.cloudfunctions.net`;
+  services.feedbackEndpoint = services.feedbackEndpoint || `${functionsAddress}/submitFeedback`;
+  services.voteEndpoint = services.voteEndpoint || `${functionsAddress}/submitVote`;
 
   if (services.status.app && services.status.authentication && services.status.firestore) {
     console.info(`[Firebase] Services are already initialized for ${services.projectId}.`);
@@ -80,6 +80,7 @@
 
   try {
     services.auth = firebaseSdk.auth(services.app);
+    if (emulatorMode) services.auth.useEmulator('http://127.0.0.1:9099', { disableWarnings: true });
     services.status.authentication = true;
     console.info('[Firebase] Authentication initialized.');
   } catch (error) {
@@ -88,6 +89,7 @@
 
   try {
     services.firestore = firebaseSdk.firestore(services.app);
+    if (emulatorMode) services.firestore.useEmulator('127.0.0.1', 8080);
     services.status.firestore = true;
     console.info('[Firebase] Cloud Firestore initialized; no documents were read or written.');
   } catch (error) {

@@ -164,28 +164,24 @@ function existingParticipants() {
     'participant_prepared_speaker_member_member-speaker-1': {
       participantId: 'member:member-speaker-1',
       displayName: 'Sample Speaker',
-      meetingRole: 'Prepared Speaker',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_toastmaster_member_member-host-1': {
       participantId: 'member:member-host-1',
       displayName: 'Sample Host',
-      meetingRole: 'Toastmaster',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_evaluator_member_member-evaluator-1': {
       participantId: 'member:member-evaluator-1',
       displayName: 'Sample Evaluator',
-      meetingRole: 'Evaluator',
       isGuest: false,
       meetingRevision: 1,
     },
     'participant_table_topics_speaker_guest_guest-local-1': {
       participantId: 'guest:guest-local-1',
       displayName: 'Sample Guest',
-      meetingRole: 'Table Topics Speaker',
       isGuest: true,
       meetingRevision: 1,
     },
@@ -224,6 +220,73 @@ test('public meeting subscription reads only current public meeting participants
   assert.equal(harness.listeners[0].active, false);
 });
 
+test('older participant records that still store meetingRole load normally', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting() });
+  const speakerPath = 'clubs/doral/publicMeeting/current/participants/participant_prepared_speaker_member_member-speaker-1';
+  harness.documents.set(speakerPath, {
+    ...harness.documents.get(speakerPath),
+    meetingRole: 'Prepared Speaker',
+  });
+
+  const loaded = await harness.service.loadCurrentMeeting();
+  assert.equal(loaded.meeting.preparedSpeakers[0].name, 'Sample Speaker');
+
+  await harness.service.updateStatus('active', 1, meeting());
+  assert.equal('meetingRole' in harness.documents.get(speakerPath), false);
+});
+
+test('winner slots stay null until voting closes, then round-trip as references', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ status: 'active' }) });
+  const currentPath = 'clubs/doral/publicMeeting/current';
+  const winners = { bestSpeaker: ['member:member-speaker-1'], bestEvaluator: [], bestTableTopics: ['guest:guest-local-1'] };
+  const active = await harness.service.loadCurrentMeeting();
+  assert.equal(active.meeting.bestSpeaker, null);
+  await assert.rejects(
+    harness.service.saveWinners(winners, 1, active.meeting),
+    (error) => error.code === 'invalid-meeting'
+  );
+
+  const closed = await harness.service.closeVoting(1, active.meeting);
+  assert.equal(harness.documents.get(currentPath).status, 'active');
+  assert.equal(harness.documents.get(currentPath).votingClosed, true);
+  assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
+  await harness.service.saveWinners(winners, 2, closed.meeting);
+  const stored = harness.documents.get(currentPath);
+  assert.deepEqual([...stored.bestSpeaker], ['participant_prepared_speaker_member_member-speaker-1']);
+  assert.equal(stored.bestEvaluator.length, 0);
+  assert.deepEqual([...stored.bestTableTopics], ['participant_table_topics_speaker_guest_guest-local-1']);
+
+  const loaded = await harness.service.loadCurrentMeeting();
+  assert.deepEqual([...loaded.meeting.bestSpeaker], winners.bestSpeaker);
+  assert.deepEqual([...loaded.meeting.bestTableTopics], winners.bestTableTopics);
+  assert.throws(
+    () => harness.service.saveConfiguration({ ...loaded.meeting, preparedSpeakers: [], evaluators: [] }, 3, loaded.meeting),
+    /must keep their role/
+  );
+
+  const finished = await harness.service.updateStatus('finished', 3, loaded.meeting);
+  assert.deepEqual([...finished.meeting.bestSpeaker], winners.bestSpeaker);
+  await harness.service.resetMeeting(4, finished.meeting);
+  assert.equal(harness.documents.get(currentPath).bestSpeaker, null);
+  assert.equal(harness.documents.get(currentPath).votingClosed, false);
+  assert.equal(harness.documents.get(currentPath).meetingGeneration, 2);
+});
+
+test('finishing with voting still open closes it too', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ status: 'active' }) });
+  const { meeting: active } = await harness.service.loadCurrentMeeting();
+  assert.equal(active.votingClosed, false);
+  await harness.service.updateStatus('finished', 1, active);
+  assert.equal(harness.documents.get('clubs/doral/publicMeeting/current').votingClosed, true);
+});
+
+test('saving without changes keeps the meeting generation', async () => {
+  const harness = createHarness({ existingDocument: storedMeeting({ meetingGeneration: 3 }) });
+  const result = await harness.service.saveConfiguration(meeting(), 1, meeting());
+  assert.equal(result.revision, 1);
+  assert.equal(result.meetingGeneration, 3);
+});
+
 test('missing current meeting produces an empty Ready configuration', async () => {
   const harness = createHarness();
   let received;
@@ -247,6 +310,9 @@ test('meeting writes use an explicit public allowlist and namespace participant 
 
   assert.equal(result.revision, 1);
   assert.deepEqual(Object.keys(document).sort(), [
+    'bestEvaluator',
+    'bestSpeaker',
+    'bestTableTopics',
     'evaluators',
     'generalEvaluator',
     'meetingGeneration',
@@ -257,10 +323,14 @@ test('meeting writes use an explicit public allowlist and namespace participant 
     'toastmaster',
     'topicsmaster',
     'updatedAt',
+    'votingClosed',
   ]);
   assert.match(document.preparedSpeakers[0], /^participant_prepared_speaker_/);
   assert.equal(speaker.participantId, 'member:member-speaker-1');
   assert.equal(speaker.displayName, 'Sample Speaker');
+  assert.deepEqual(Object.keys(speaker).sort(), [
+    'displayName', 'isGuest', 'meetingRevision', 'participantId',
+  ]);
   assert.doesNotMatch(JSON.stringify([...harness.documents.values()]), /email|uid|private@example/i);
   assert.ok(harness.requestedPaths.every((item) => (
     item.startsWith('clubs/doral/publicMeeting/current')
@@ -306,7 +376,7 @@ test('adding and removing participants updates references and documents atomical
   const addedGuestPath = `${participantPrefix}participant_table_topics_speaker_guest_guest-new`;
 
   assert.equal(result.revision, 2);
-  assert.deepEqual(parent.evaluators, []);
+  assert.deepEqual([...parent.evaluators], [null]);
   assert.equal(parent.tableTopicsParticipants[0], 'participant_table_topics_speaker_guest_guest-new');
   assert.equal(harness.documents.has(removedEvaluatorPath), false);
   assert.equal(harness.documents.has(removedGuestPath), false);
@@ -394,7 +464,7 @@ test('maximum supported participant counts can be created, updated, and reset', 
     toastmaster: { id: 'toastmaster', name: 'Toastmaster', isGuest: false },
     topicsmaster: { id: 'topicsmaster', name: 'Topicsmaster', isGuest: false },
     generalEvaluator: { id: 'general-evaluator', name: 'General Evaluator', isGuest: false },
-    evaluators: Array.from({ length: 10 }, (_, index) => ({
+    evaluators: Array.from({ length: 3 }, (_, index) => ({
       id: `evaluator-${index}`,
       name: `Evaluator ${index}`,
       isGuest: false,
@@ -408,7 +478,7 @@ test('maximum supported participant counts can be created, updated, and reset', 
 
   const ready = await harness.service.saveConfiguration(maximumMeeting, 0);
   const participantPaths = [...harness.documents.keys()].filter((item) => item.includes('/participants/'));
-  assert.equal(participantPaths.length, 26);
+  assert.equal(participantPaths.length, 19);
   assert.ok(participantPaths.every((item) => harness.documents.get(item).meetingRevision === 1));
 
   const active = await harness.service.updateStatus('active', ready.revision, ready.meeting);
@@ -418,6 +488,35 @@ test('maximum supported participant counts can be created, updated, and reset', 
   const reset = await harness.service.resetMeeting(active.revision, active.meeting);
   assert.equal(reset.revision, 3);
   assert.equal([...harness.documents.keys()].filter((item) => item.includes('/participants/')).length, 0);
+});
+
+test('evaluators keep their speaker, and older lists load without the extra ones', async () => {
+  const harness = createHarness();
+  const person = (id) => ({ id, name: id, isGuest: false });
+  const base = meeting({
+    preparedSpeakers: [person('ana'), person('luis')],
+    evaluators: [null, person('eva')],
+  });
+  const saved = await harness.service.saveConfiguration(base, 0);
+  const path = [...harness.documents.keys()].find((item) => item.endsWith('/publicMeeting/current'));
+  assert.deepEqual([...harness.documents.get(path).evaluators], [null, 'participant_evaluator_member_eva']);
+  assert.deepEqual(Array.from((await harness.service.loadCurrentMeeting()).meeting.evaluators, (item) => item?.id), [undefined, 'eva']);
+  // A speaker without an evaluator still gets an empty place.
+  const cleared = await harness.service.saveConfiguration({ ...base, evaluators: [] }, saved.revision, saved.meeting);
+  assert.deepEqual([...harness.documents.get(path).evaluators], [null, null]);
+  assert.equal(cleared.revision, 2);
+
+  const old = createHarness();
+  const first = await old.service.saveConfiguration({ ...base, evaluators: [person('eva')] }, 0);
+  const extra = 'participant_evaluator_member_kim';
+  const participants = `${path}/participants/`;
+  const document = old.documents.get(path);
+  document.evaluators = ['participant_evaluator_member_eva', extra, 'participant_evaluator_member_leo'];
+  old.documents.set(`${participants}${extra}`, { participantId: 'member:kim', displayName: 'Kim', isGuest: false, meetingRevision: 1 });
+  const loaded = await old.service.loadCurrentMeeting();
+  assert.deepEqual(Array.from(loaded.meeting.evaluators, (item) => item?.id), ['eva', 'kim']);
+  await old.service.updateStatus('active', first.revision, loaded.meeting);
+  assert.deepEqual([...old.documents.get(path).evaluators], ['participant_evaluator_member_eva', extra]);
 });
 
 test('status updates and reset increment the revision and preserve the private member directory', async () => {
@@ -515,7 +614,7 @@ test('meeting validation rejects email-like names, malformed IDs, and oversized 
     }],
   }), 0), { code: 'invalid-meeting' });
   assert.throws(() => harness.service.saveConfiguration(meeting({
-    evaluators: Array.from({ length: 11 }, (_, index) => ({
+    evaluators: Array.from({ length: 2 }, (_, index) => ({
       id: `member-evaluator-${index}`,
       name: `Evaluator ${index}`,
       isGuest: false,

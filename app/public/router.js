@@ -24,13 +24,8 @@ class Router {
   navigateTo(path) {
     const parts = path.split('/').filter(Boolean);
     const route = parts[0] || 'home';
-    const param = parts[1];
 
-    if (route === 'feedback' && param) {
-      this.navigate('feedback', { recipientId: param });
-    } else if (route === 'vote' && param) {
-      this.navigate('vote', { categoryId: param });
-    } else if (route === 'admin') {
+    if (route === 'admin') {
       const adminRoute = parts[1] || 'dashboard';
       this.navigate('admin-' + adminRoute, { section: adminRoute });
     } else {

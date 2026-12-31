@@ -14,9 +14,7 @@ class MeetingCompanionApp {
     // Attendee routes
     router.register('home', () => renderAttendeePage());
     router.register('feedback', () => renderFeedbackPage());
-    router.register('feedback-confirmation', () => renderFeedbackConfirmationPage());
     router.register('vote', () => renderVotingPage());
-    router.register('vote-confirmation', () => renderVoteConfirmationPage());
 
     // Admin routes
     router.register('admin-login', () => renderAdminLoginPage());
@@ -68,6 +66,12 @@ class MeetingCompanionApp {
   start() {
     if (this.started) return;
     this.started = true;
+    if (window.firebaseServices?.mode === 'emulator') {
+      this.appElement.insertAdjacentHTML(
+        'beforebegin',
+        '<p class="local-mode" role="note">Local test mode: nothing is saved online</p>'
+      );
+    }
     this.subscribeToMeeting(true);
     // Initial render
     this.render();
@@ -88,7 +92,12 @@ class MeetingCompanionApp {
   handleMeetingSnapshot(snapshot) {
     const previousRevision = state.meetingRevision;
     const previouslyLoaded = state.meetingSyncStatus === 'loaded';
+    // Attendee screens are redrawn only if they would look different, so an
+    // unrelated meeting change doesn't interrupt someone who is writing.
+    const attendeeScreen = router.currentPage.startsWith('admin-') ? null : router.getCurrentHandler();
+    const before = attendeeScreen?.();
     state.applyMeetingSnapshot(snapshot);
+    if (attendeeScreen && attendeeScreen() === before) return;
     if (router.currentPage === 'admin-members') return;
 
     const setupForm = document.getElementById('setupForm');
